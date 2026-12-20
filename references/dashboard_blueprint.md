@@ -1,0 +1,165 @@
+# Interactive HTML Dashboard Blueprint & QA Specification
+
+This blueprint defines the mandatory single-file HTML deliverable generated in Phase 8 of `SKILL.md`. It must consume `APPRAISAL_BUNDLE` dynamically and support **any** Israeli property, city/village, sample size, and active method subset.
+
+## 1. Architecture & Core Design Rules
+
+* **Single-File Mandate:** Output exactly **one** self-contained `.html` file (`<slug>_dashboard.html`). Inline all CSS, JavaScript, and `APPRAISAL_BUNDLE` data. Use CDN links only for fonts (e.g., `Heebo` for Hebrew RTL, `Inter` for English LTR), Tailwind CSS, and Chart.js.
+
+* **Locale & Direction:** Set `<html lang="he" dir="rtl">` (or `en`/`ltr` from `meta.lang`). Wrap all numeric cells, ranges, dates, and formulas in a `.num` utility (`font-variant-numeric: tabular-nums; direction: ltr; display: inline-block;`).
+
+* **Color Tokens:**
+
+  * Deep Navy `#0F172A` (header, weighted total, print footer)
+
+  * Royal Blue `#1D4ED8` (primary estimate, primary gush/comps, active tab)
+
+  * Teal `#0D9488` (adjusted net value $\mu - \text{CapEx}$, net-land metrics)
+
+  * Amber `#D97706` (asking price, market peak, renovation card, expansion outliers)
+
+  * Crimson `#DC2626` (all-in ask, rebuild ceiling, legal/permit warnings, walk-away line)
+
+  * Neutral Slate `#F8FAFC` / `#FFFFFF` / `#E2E8F0`
+
+* **Adaptive Rendering:** Any disabled section (e.g., `asking_price == null`, `rebuild_ceiling.enabled == false`, `proxy_trend.enabled == false`, `repeat_sales_all.length == 0`, or condo mode omitting lot scatter) must hide cleanly or display an informative empty state — **never** show broken charts, `NaN`, or `undefined`.
+
+## 2. Structural Layout (3 Tabs + Full Report Print Mode)
+
+### Header (Sticky)
+
+* Context badges (settlement/area, `(gush, parcel, sub_parcel)`, status, valuation date, property type).
+
+* Subject subtitle dynamically pulled from `APPRAISAL_BUNDLE.subject`.
+
+* Tab buttons: `One-Pager (Executive Summary)`, `Math & Methods Breakdown`, `Deals Data & Forensic Audit`.
+
+* Toggle button: `Full Report / Print PDF` (displays all 3 sections vertically with `@media print` page breaks and triggers `window.print()`).
+
+### Tab 1 — One-Pager (Executive Summary)
+
+1. **Dynamic Top KPI Cards (up to 6, auto-grid):**
+
+   * Weighted Estimate $\mu$ (`NIS/sqm` lot & built as applicable, `%` & CAGR vs. prior sale if present).
+
+   * Asking Price (only if provided: `Ask - μ`, `%`, $z$-score, normal CDF percentile).
+
+   * CapEx-Adjusted Value ($\mu - \text{CapEx}$, delta vs. asking price).
+
+   * All-In Ask (`Ask + CapEx`, noting excluded closing/tax/permit fees).
+
+   * Bid Strategy Summary (Opening bid, Fair-Close zone, Walk-Away ceiling — computed live via `APPRAISAL_BUNDLE.bid_strategy_params` percentage bands anchored to $\mu - \text{CapEx}$ and rounded to `round_step_nis`; **never** hardcoded fixed-NIS offsets! Display an elevated-risk badge when `elevated_risk === true`).
+
+   * Economic Ceiling / Yield Card (`Rebuild Ceiling` for houses/plots, OR `Gross-Yield Equivalent` for apartments if available).
+
+2. **Interactive SVG Forest Plot (Mandatory Component):**
+
+   * Pure inline SVG (crisp at any DPI/PDF zoom).
+
+   * **Segmented Mode Toggle:**
+
+     * Mode A: `Gross + CapEx Marker` — plots raw statistical method estimates and 68%/80%/95% CI bands, **plus** distinct teal dashed line & diamond marker for $\mu - \text{CapEx}$ with horizontal bracket arrow labeled `-XXXK`, **plus** (if asking price exists) crimson dotted marker for $\text{Ask} + \text{CapEx}$ with `+XXXK` arrow.
+
+     * Mode B: `Net (After CapEx)` — shifts all method bars, CI bands, and $\mu$ left by $-\text{CapEx}$ while keeping raw market benchmarks anchored (with clear caption explaining the shift).
+
+   * **Dynamic X-Axis Bounds:** Compute `minX` and `maxX` dynamically across **all** rendered bars, 95% CIs, $\mu - \text{CapEx}$, `Ask`, `Ask + CapEx`, and `rebuild_ceiling` rounded outward to clean ticks so **zero markers ever clip**.
+
+   * Explanatory subtitle stating clearly that statistical CIs reflect gross market value uncertainty while known CapEx is deducted separately.
+
+3. **Four Strictly Separated What-If Control Cards (2×2 Grid, `no-print`):**
+
+   * **Card 1 — Market Cycle & Macro (`תנאי שוק ומאקרו`):** Radio/button group from `macro_modes` (e.g., `No Cooling`, `Base`, `District`, `Proxy Gush Curve`) + live shekel delta badge vs. Base (`+ / - X NIS`).
+
+   * **Card 2 — Property Condition & Renovation (`מצב פיזי ושיפוץ`):** Independent slider (`renovation_model`) showing live `R` and `ΔR` + explicit formula box showing how `ΔR` propagates into each active method.
+
+   * **Card 3 — Immediate Buyer CapEx (`השלמות קונה מידיות`):** Checkbox + slider per item in `capex_items`, live total badge, `Zero CapEx` button, `Reset Default` button, and explicit exclusion note for unpermitted-work legalization.
+
+   * **Card 4 — Active Method Weights (`משקלי שיטות ההערכה`):** Sliders only for active methods, live normalized `%` readout, and an **all-zero guard** (falls back to equal weights with warning banner instead of dividing by zero).
+
+   * Global `Reset All` button.
+
+4. **Two Side-by-Side Summary Tables:**
+
+   * **3 Uncertainty Intervals Table** (68% / 80% / 95% computed live via Law of Total Variance + explicit caveat on heuristic $\sigma_i$).
+
+   * **Active Valuation Methods Table** (normalized weight, live $\mu_i$, $\sigma_i$, source badge `Empirical` / `Hybrid` / `Expert Heuristic`, concise formula basis).
+
+5. **Up to 3 Responsive Chart.js Analytical Charts:**
+
+   * Chart 1: **Annual Price Trend** (bar median + line mean + optional asking-price dashed line + peak highlight; includes proxy-gush slope overlay line if `proxy_trend.enabled`).
+
+   * Chart 2: **Primary Value Driver Scatter** — for Category A/B: `Gross NIS/sqm Lot vs. Lot Area` (+ fitted power-law curve when valid, subject estimated star & ask triangle updated live). For Category C: `Price/sqm Built vs. Built Area or Year Built`.
+
+   * Chart 3: **Repeat-Sales CAGR Horizontal Bar** (color-coded: same-size vs. major expansion; hidden cleanly if $<2$ pairs exist).
+
+6. **Strategic Narrative Grid (2 Cards):**
+
+   * Left card: **Offer & Negotiation Strategy** (generated from `narrative.bid_strategy_bullets`, aligned with `bid_strategy_params`).
+
+   * Right card: **High-Impact Due-Diligence Checklist** (generated from `narrative.due_diligence_items`, prioritizing legal/permit flags and rendering visible provenance badges for `verified_doc` / `user_observed` / `broker_verbal` / `user_estimate` claims).
+
+### Tab 2 — Deep-Dive Math & Methods Breakdown
+
+* Context summary banner (subject specs, dates, prior sale).
+
+* Formula cards for **each active method** (showing algebraic formula, substituted live numbers, assumptions, and source badge).
+
+* **Live Comps Adjustment Matrix** (for M1 — updated dynamically whenever Macro or Renovation sliders change; footer mean, median, and sample SD $n-1$ **must** also update live!).
+
+* **Live Law of Total Variance Table** (`w_i`, `mu_i`, `sigma_i`, `w_i * sigma_i^2`, `mu_i - mu`, `w_i * (mu_i - mu)^2`, showing `Within`, `Between`, `sigma_total`, and rejected naive independent SE side-by-side).
+
+* **Sensitivity & Non-Weighted Reference Cards** (district/proxy sensitivity delta, disabled/rejected models like collinear OLS or biased BMN with exact quantitative reason why they were excluded).
+
+### Tab 3 — Deals Data, Statistics & Forensic Audit
+
+* **Interactive Recent Comps Table:** Sortable columns, filter chips (auto-generated from unique gushim/sub-areas in `deals_table`), text search input.
+
+  * For Category A/B: Live `C_new` slider calculating depreciated building value, net land value, and net `NIS/sqm` land **plus** optional `Sync C_new with Method 5` checkbox that invokes `updateAll()` immediately.
+
+  * Live **Net Residual Land Scatter Chart** (Category A/B) updated on every `C_new` slide.
+
+* **Period Summary Table**, **Sub-Area / Neighbor Audit Table** (highlighting excluded neighboring settlements for contrast), and **Full Annual Summary Table** (showing $n$, median, mean, min–max, SD, median/sqm).
+
+* **Repeat-Sales Pairs Table** (dates, years elapsed, prices, total %, CAGR, area change, classification badge).
+
+* **Forensic Anomalies Card & Excluded Transactions Table** (every excluded deal with reason: incomplete share, `year_built == 0`, tiny fraction, `built == lot` clerical error, settlement-label bug).
+
+## 3. Live Math Engine Rules (Bug Prevention)
+
+1. **Zero hardcoded rounded results or fixed-NIS bid offsets:** Compute `mu_i`, `sigma_i`, `mu`, `sigmaWithin`, `sigmaBetween`, `sigmaTotal`, `naiveSE`, `z-score`, `normCDF(z)`, percentage-based bid bands (from `bid_strategy_params`, capped at `rebuild_ceiling.low_nis` when `cap_walk_away_at_rebuild === true`), and comps-matrix totals **from raw constants inside `updateAll()`**. Exact period-to-latest factors (`comp_cool_factors`) must come from `macro_modes`.
+
+2. **Never leave orphaned static tables:** If a table is computed dynamically (e.g., `comps-matrix-body` + `comps-matrix-foot`), remove any dead static-array references from `buildStaticTables()`.
+
+3. **Every control triggers `updateAll()`:** Changing Macro mode, Renovation slider, CapEx checkbox/slider, Method Weight slider, Forest toggle, or `C_new` (when synced) must re-render KPIs, tables, Forest Plot, and subject chart markers synchronously.
+
+4. **Separate `sigma_total` from `CapEx`:** Verify that adjusting a CapEx slider **never** alters `sigma_total` or raw CI width — it shifts `netMu`, `allInAsk`, bid bands, and the Forest Plot CapEx overlays.
+
+## 4. Mandatory Pre-Delivery QA Checklist
+
+Before delivering any generated dashboard to the user, verify every item below:
+
+* [ ] **Single-file check:** Only one `.html` file generated; zero external local asset paths.
+
+* [ ] **No leakage of prior properties:** Zero leftover strings, gush numbers, settlement names, or hardcoded caps from unrelated appraisals.
+
+* [ ] **Exact DOM ID audit:** Every `document.getElementById(id)` call matches an existing ID in the HTML, and every declared static/dynamic variable is defined before use (zero `ReferenceError`).
+
+* [ ] **All-zero weights guard:** Setting all weight sliders to `0` falls back gracefully to equal weights with a visible warning (no `NaN`).
+
+* [ ] **CapEx reactivity test:** Toggling or dragging a CapEx slider visibly moves the Forest Plot `μ − CapEx` marker/arrow (Mode A) or shifts bars (Mode B), updates KPIs, and leaves `σ_total` untouched.
+
+* [ ] **Dynamic Forest axis bounds:** Extreme CapEx or high/low renovation sliders never push any marker, label, or ceiling zone outside the SVG `viewBox`.
+
+* [ ] **Comps matrix footer sync:** Changing Macro mode or Renovation updates both every row *and* the summary footer (`mean`, `median`, `sample SD`).
+
+* [ ] **`C_new` sync checkbox:** Checking `Sync C_new with Method 5` and dragging `C_new` immediately updates Method 5, KPIs, and the Forest Plot.
+
+* [ ] **Print layout check:** Clicking `Full Report / Print PDF` reveals all 3 tabs vertically, hides `.no-print` controls, and resizes all Chart.js canvases cleanly.
+
+* [ ] **Number formatting:** Hebrew/RTL pages render numbers, negatives, dates, and ranges cleanly LTR inside `.num` spans without reversed minus signs or flipped decimals.
+
+* [ ] **Split-cap `declared_consideration` guard:** Verify no multi-row filing double-counted a full-deal consideration (`DECLARED_FULL_DEAL_DUPLICATED`).
+
+* [ ] **M4 eligibility & `YEAR_BUILT_REGRESSION` audit:** Verify M4 only uses pairs with `span >= 5.0 yrs`, `t2 <= 24 mo`, similar built area, cooled end price, and zero `YEAR_BUILT_REGRESSION` flags (otherwise deactivated and weights re-normalized).
+
+* [ ] **Percentage bid-band & provenance check:** Verify bid bands derive dynamically from `bid_strategy_params` (no hardcoded `-400K`/`-200K` offsets) and `broker_verbal` claims display visible unverified badges.

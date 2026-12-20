@@ -1,0 +1,319 @@
+# Normalized Data Contracts & Pluggable MCP Adapters
+
+This specification decouples **data acquisition** (manual user upload/prompts today, MCP servers or scrapers tomorrow) from **forensic cleaning, valuation math, and dashboard rendering** in `SKILL.md`.
+
+Every external call implements a uniform envelope:
+- `mode`: `"manual"` | `"web_search"` | `"mcp"` | `"api"` | `"scraper"`
+- `fetched_at`: ISO-8601 timestamp
+- `source_label`: Human-readable attribution (e.g., `"secapp.taxes.gov.il export"`, `"govmap.gov.il"`, `"cbs.gov.il API"`)
+- `confidence`: `"official"` | `"user_entered"` | `"visual_estimate"` | `"heuristic"`
+- `provenance` *(for subject qualitative claims, renovations, defects, permits, and CapEx quotes)*: `"verified_doc"` | `"user_observed"` | `"broker_verbal"` | `"user_estimate"`
+
+---
+
+## 1. Adapter Interface Contracts
+
+### 1.1 `resolve_parcel`
+- **Input:** `{ address?: string, gush?: number, parcel?: number, sub_parcel?: number }`
+- **Output:**
+  ```json
+  {
+    "gush": 0,
+    "parcel": 0,
+    "sub_parcel": 0,
+    "settlement_name": "",
+    "district": "jerusalem|north|haifa|central|tel_aviv|south",
+    "local_committee": "",
+    "primary_gush_scopes": [
+      { "gush": 0, "include_parcels": "all | range[]", "exclude_parcels": "range[]", "zone_label": "" }
+    ],
+    "excluded_neighbor_scopes": [
+      { "gush": 0, "exclude_label": "", "reason": "cross_settlement_boundary" }
+    ]
+  }
+  ```
+- **Manual fallback:** Guided prompt on `https://www.govmap.gov.il` (`חלקות` layer) + cross-check on `https://www.nadlan.gov.il`.
+- **Future MCP/API hook:** GovMap search/parcel API (`api.govmap.gov.il`) + spatial polygon intersection against CBS municipal-boundary shapefile.
+
+### 1.2 `fetch_tax_deals`
+- **Input:** `{ gush_list: number[], date_from: "YYYY-MM-DD", date_to: "YYYY-MM-DD", property_filter: "residential_all|all_types", role: "primary|proxy_trend" }`
+- **Output:** Array of raw normalized rows matching exact Tax Authority fields:
+  ```json
+  {
+    "source_file": "",
+    "role": "primary|proxy_trend",
+    "gush_raw": "",
+    "gush": 0,
+    "parcel": 0,
+    "sub_parcel": 0,
+    "sale_date": "YYYY-MM-DD",
+    "declared_consideration": 0,
+    "sale_value": 0,
+    "asset_nature": "",
+    "part_sold": 1.0,
+    "settlement_label_raw": "",
+    "year_built": 0,
+    "built_area_sqm": 0,
+    "rooms": 0
+  }
+  ```
+- **Critical rule:** Never filter by `settlement_label_raw` during extraction. Query strictly by `gush` number.
+- **Future MCP/API hook:** Automated scraper/MCP wrapper for `secapp.taxes.gov.il` (respecting rate limits & terms) or pre-downloaded local Parquet/CSV archive.
+
+### 1.3 `fetch_parcel_geometry` (Required for Houses/Duplexes/Plots)
+- **Input:** `{ parcels: Array<{ gush: number, parcel: number }> }`
+- **Output:**
+  ```json
+  {
+    "gush": 0,
+    "parcel": 0,
+    "sub_gush": 0,
+    "registered_lot_sqm": 0,
+    "cadastre_status": "settled|unsettled|in_process",
+    "orthophoto_year": 0,
+    "observed_dwellings": 1,
+    "unit_lot_sqm_est": 0,
+    "lot_split_method": "whole|equal_half|measured|unknown",
+    "visual_flags": ["corner", "pool", "open_view", "accessory_structure", "post_sale_construction"]
+  }
+  ```
+- **Manual fallback:** User clicks polygon inside GovMap `חלקות` layer, copies card text, and checks aerial imagery (`תצ"א`).
+- **Future MCP/API hook:** Official Survey of Israel (`מפ"י`) `PARCEL_ALL` / Parquet layer lookup via GeoPandas, returning exact `registered_lot_sqm` + polygon geometry automatically (with optional imagery inspection for dwelling count).
+
+### 1.4 `fetch_statutory_params`
+- **Input:** `{ valuation_date: "YYYY-MM-DD", transaction_years: number[] }`
+- **Output:**
+  ```json
+  {
+    "vat_rate": 0.0,
+    "vat_effective_date": "YYYY-MM-DD",
+    "mas_shevach_single_home_caps": {
+      "YYYY": { "ceiling_nis": 0, "source_url": "" }
+    }
+  }
+  ```
+- **Manual / Web hook:** Search official Israeli Tax Authority / Kol Zchut publications for the relevant years; store exact citation URLs.
+
+### 1.5 `fetch_cbs_index`
+- **Input:** `{ district: string, start_month: "YYYY-MM", end_month: "YYYY-MM" }`
+- **Output:**
+  ```json
+  {
+    "series_national": [{ "period": "YYYY-MM", "index": 0.0, "provisional": false }],
+    "series_district": [{ "period": "YYYY-MM", "index": 0.0, "provisional": false }],
+    "peak_period_national": "YYYY-MM",
+    "peak_period_district": "YYYY-MM",
+    "pct_from_peak_national": 0.0,
+    "pct_from_peak_district": 0.0,
+    "yoy_national": 0.0,
+    "yoy_district": 0.0
+  }
+  ```
+- **Critical rule:** Store the **full period-by-period series** covering every comparable transaction date so M1/M2 compute exact `r_time(t_comp -> t_latest) = index(t_latest) / index(t_comp) - 1` (never flat per-year haircuts). Track national and district peaks separately.
+- **Future MCP/API hook:** Direct query against CBS public price-index API (`cbs.gov.il`). Note that the latest 3 bi-monthly index publications are marked provisional by CBS.
+
+### 1.6 `fetch_planning_zoning` & `fetch_tabu_extract` (Due Diligence & Rights)
+- **Output:**
+  ```json
+  {
+    "permitted_built_sqm": null,
+    "mamad_present": null,
+    "open_zoning_changes": [],
+    "building_violations_noted": [],
+    "ownership_type": "tabu_private|ila_lease|housing_company|unknown",
+    "shared_parcel_agreement": null,
+    "liens_or_warnings": []
+  }
+  ```
+- **Future MCP/API hook:** Mavat (`mavat.iplan.gov.il`) / local committee GIS MCP + PDF parser for user-uploaded `נסח טאבו`.
+
+---
+
+## 2. Canonical `appraisal_bundle.json` Schema (Input to Dashboard Generator)
+
+The Phase 8 HTML dashboard generator consumes **one single normalized JSON object** (`APPRAISAL_BUNDLE`) embedded inline inside `<script>`. No domain-specific numbers may live outside this object:
+
+```json
+{
+  "meta": {
+    "title": "",
+    "lang": "he",
+    "dir": "rtl",
+    "valuation_date": "YYYY-MM-DD",
+    "user_role": "buyer|seller|analyst",
+    "currency": "ILS",
+    "property_category": "detached|duplex|condo|garden_apt|penthouse|plot",
+    "density_tier": "dense|moderate|sparse",
+    "cbs_latest_period_label": "",
+    "cbs_provisional_warning": true,
+    "sources": []
+  },
+  "subject": {
+    "id_label": "gush/parcel/sub",
+    "address_label": "",
+    "location_badge": "",
+    "settlement": "",
+    "district_label": "",
+    "lot_sqm": null,
+    "built_sqm": 0,
+    "rooms": 0,
+    "floor_info": null,
+    "year_built": 0,
+    "effective_age_yrs": 0,
+    "renovation_year": null,
+    "renovation_desc": "",
+    "renovation_provenance": "verified_doc|user_observed|broker_verbal|none",
+    "asking_price": null,
+    "prior_sale": {
+      "date": "YYYY-MM-DD",
+      "value": 0,
+      "years_elapsed": 0.0
+    },
+    "visual_notes": [],
+    "legal_risk_flags": [
+      { "issue": "", "provenance": "verified_doc|user_observed|broker_verbal", "mitigation": "" }
+    ]
+  },
+  "macro_modes": [
+    {
+      "id": "none|base|district|proxy",
+      "label": "",
+      "short_desc": "",
+      "cbs_mult": 1.0,
+      "comp_cool_factors": { "<comp_id>": 0.0 },
+      "interpolated_periods": false
+    }
+  ],
+  "renovation_model": {
+    "default_value": 0,
+    "min": 0,
+    "max": 0,
+    "step": 25000,
+    "decay_note": "",
+    "method_pass_through": {
+      "comps": 1.0,
+      "cohort": 0.0,
+      "cbs": 1.0,
+      "rs_long": 0.0,
+      "residual": 1.0
+    }
+  },
+  "capex_items": [
+    { "id": "", "label": "", "val": 0, "min": 0, "max": 0, "step": 1000, "checked": true, "ref_range": "", "provenance": "user_observed|user_estimate" }
+  ],
+  "bid_strategy_params": {
+    "round_step_nis": 50000,
+    "elevated_risk": false,
+    "open_low_pct": 0.08,
+    "open_high_pct": 0.04,
+    "close_low_pct": 0.02,
+    "close_high_pct": 0.02,
+    "walk_away_pct": 0.05,
+    "cap_walk_away_at_rebuild": true
+  },
+  "rebuild_ceiling": {
+    "enabled": true,
+    "land_ref_id": "",
+    "land_ref_price": 0,
+    "low_nis": 0,
+    "high_nis": 0,
+    "vat_rate": 0.0,
+    "c_new_low": 0,
+    "c_new_high": 0,
+    "exclusions_note": ""
+  },
+  "methods": [
+    {
+      "id": "comps|cohort|cbs|rs_long|residual|hedonic|yield",
+      "active": true,
+      "name": "",
+      "default_weight": 0,
+      "source_kind": "Empirical|Hybrid|Expert Heuristic",
+      "formula_text": "",
+      "explanation": "",
+      "sigma_source": "sample_dof1|expert_judgment|ols_prediction",
+      "base_sigma": 0
+    }
+  ],
+  "direct_comps_raw": [],
+  "cohort_params": { "enabled": false, "base_median": 0, "recent_deals": [] },
+  "repeat_sales_anchors": { "enabled": false, "min_span_yrs": 5.0, "max_end_staleness_months": 24, "pairs": [] },
+  "residual_params": { "enabled": false, "c_new_default": 0, "useful_life_yrs": 50, "floor_pct": 0.10, "land_ref_deal_id": "", "base_building_value": 0 },
+  "non_weighted_refs": [],
+  "deals_table": [],
+  "annual_summary": [],
+  "period_summary": [],
+  "sub_area_summary": [],
+  "repeat_sales_all": [],
+  "excluded_deals": [],
+  "forensic_findings": [],
+  "proxy_trend": { "enabled": false, "proxy_gushim": [], "series": [] },
+  "narrative": {
+    "bid_strategy_bullets": [],
+    "due_diligence_items": []
+  }
+}
+```
+
+---
+
+## 3. Forensic Cleaning Pseudocode (Reference Implementation)
+
+```text
+function clean_tax_exports(raw_rows, scopes, statutory_caps):
+    # 1. Exact deduplication
+    rows = dedupe(raw_rows, key=(gush, parcel, sub_parcel, sale_date, asset_nature, part_sold, sale_value, declared_consideration))
+
+    # 2. Geographic scope filter (NEVER rely on settlement_label_raw)
+    primary, neighbor_audit = split_by_scope(rows, scopes)
+
+    # 3. Multi-row aggregation (group by parcel+sub_parcel+date; cross-check split-nature across same parcel+date)
+    grouped = aggregate_by_key(primary, key=(gush, parcel, sub_parcel, sale_date))
+    for deal in grouped:
+        deal.sale_value_sum = sum(r.sale_value for r in deal.rows)
+        deal.part_sold_sum = sum(r.part_sold for r in deal.rows)
+        # Anti-double-counting guard for declared_consideration on split-cap rows
+        max_decl = max(r.declared_consideration for r in deal.rows)
+        sum_decl = sum(r.declared_consideration for r in deal.rows)
+        if len(deal.rows) > 1 and (max_decl >= 0.98 * deal.sale_value_sum or sum_decl > 1.05 * deal.sale_value_sum):
+            deal.declared_reconciled = max_decl
+            deal.flags.add("DECLARED_FULL_DEAL_DUPLICATED")
+        else:
+            deal.declared_reconciled = sum_decl
+        if abs(deal.sale_value_sum - deal.declared_reconciled) > 1:
+            deal.flags.add("ASSESSMENT_OVERRIDE")
+    flag_split_nature_same_parcel_date(grouped)
+
+    # 4. Dynamic exemption-cap detector
+    for deal in grouped:
+        cap = statutory_caps[deal.sale_year]
+        if any_row_near(deal.rows, cap, tol=1000) or any_row_near(deal.rows, 0.5 * cap, tol=1000):
+            deal.flags.add("EXEMPTION_CAP_SPLIT")
+        if deal.part_sold_sum > 1.01:
+            deal.flags.add("DUPLICATED_PART_FLAG_VERIFY_SUM")
+        if deal.part_sold_sum < 0.99:
+            deal.flags.add("INCOMPLETE_SHARE")
+
+    # 5. Disambiguate shared-parcel 0.50 units (requires history or orthophoto)
+    for deal in grouped where abs(deal.part_sold_sum - 0.50) <= 0.02:
+        if has_consistent_repeat_half_sales(deal) or orthophoto_confirms_two_units(deal):
+            deal.is_complete_unit = True
+            deal.flags.add("SHARED_LOT_HALF_UNIT")
+
+    # 6. Exclude non-comparable / incomplete filings (log every exclusion!)
+    valid, excluded = partition(grouped, rules=[
+        "year_built == 0",
+        "built_area_sqm <= 5",
+        "part_sold_sum < 0.25 and not verified_condo",
+        "not deal.is_complete_unit and deal.part_sold_sum < 0.98"
+    ])
+
+    # 7. Chronological year_built regression check across repeat sales
+    for parcel_history in group_by_parcel(valid):
+        for prev_deal, next_deal in consecutive_pairs_by_date(parcel_history):
+            if next_deal.year_built < prev_deal.year_built:
+                next_deal.flags.add("YEAR_BUILT_REGRESSION")
+                # Exclude from M4 anchor qualification and M5 depreciation until verified
+
+    return valid, excluded, neighbor_audit
+```

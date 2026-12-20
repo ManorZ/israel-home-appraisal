@@ -1,0 +1,15 @@
+# Keep property-specific exports, legal documents, and generated reports out of Git
+*.xls
+*.xlsx
+*.csv
+*.pdf
+*.png
+*.jpg
+*.jpeg
+*_dashboard.html
+*.zip
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+.env
