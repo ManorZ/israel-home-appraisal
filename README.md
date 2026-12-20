@@ -13,6 +13,7 @@ israel-home-appraisal/
 ├── .gitignore
 ├── README.md
 ├── SKILL.md
+├── setup.sh
 └── references/
     ├── adapters_and_schema.md
     └── dashboard_blueprint.md
@@ -28,16 +29,25 @@ israel-home-appraisal/
 
 ## Quick Start
 
-### Option A — Use as an Agent Skill
-Copy the `israel-home-appraisal/` folder into your AI agent's skills directory, for example:
+### Option A — Install as a Claude Code Skill (recommended)
+Clone the repo and run the setup script. It installs the skill at user scope, so it works from any directory:
 
 ```bash
-# Example local skill folder installation
-mkdir -p ~/.claude/skills
-cp -r israel-home-appraisal ~/.claude/skills/israel-home-appraisal
+git clone git@github.com:ManorZ/israel-home-appraisal.git
+cd israel-home-appraisal
+./setup.sh
 ```
 
-(Any assistant that supports folder-based Markdown skills or manual prompt context can load `SKILL.md` plus the two files under `references/`.)
+Then restart Claude Code and run `/israel-home-appraisal`, or just ask for a home appraisal in Israel.
+
+| Command | What it does |
+| :--- | :--- |
+| `./setup.sh` | Symlinks the repo into `~/.claude/skills/` (a `git pull` updates the skill). |
+| `./setup.sh --copy` | Installs a standalone copy instead (re-run with `--force` to update). |
+| `./setup.sh --force` | Replaces an existing install that points elsewhere. |
+| `./setup.sh --uninstall` | Removes the installed skill. |
+
+Honors `CLAUDE_CONFIG_DIR` if you keep your Claude config outside `~/.claude`.
 
 ### Option B — Start Manually in Any Chat
 Attach or reference `SKILL.md`, `references/adapters_and_schema.md`, and `references/dashboard_blueprint.md`, then kick off with a prompt like:
