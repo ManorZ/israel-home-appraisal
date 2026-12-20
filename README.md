@@ -14,6 +14,9 @@ israel-home-appraisal/
 ├── README.md
 ├── SKILL.md
 ├── setup.sh
+├── examples/
+│   └── prompt_examples_for_israel_home_appraisal.md
+├── ein-sarid-shahaf-43-prompt-example.md
 └── references/
     ├── adapters_and_schema.md
     └── dashboard_blueprint.md
@@ -42,7 +45,7 @@ Then restart Claude Code and run `/israel-home-appraisal`, or just ask for a hom
 
 | Command | What it does |
 | :--- | :--- |
-| `./setup.sh` | Symlinks the repo into `~/.claude/skills/` (a `git pull` updates the skill). |
+| `./setup.sh` | Links only `SKILL.md` and `references/` into `~/.claude/skills/israel-home-appraisal/` (a `git pull` updates the skill). `README.md` and the example prompts are not installed. |
 | `./setup.sh --copy` | Installs a standalone copy instead (re-run with `--force` to update). |
 | `./setup.sh --force` | Replaces an existing install that points elsewhere. |
 | `./setup.sh --uninstall` | Removes the installed skill. |

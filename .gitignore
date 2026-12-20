@@ -13,3 +13,6 @@ __pycache__/
 .DS_Store
 Thumbs.db
 .env
+
+# Windows download metadata
+*:Zone.Identifier
