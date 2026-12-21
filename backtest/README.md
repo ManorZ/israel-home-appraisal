@@ -87,8 +87,9 @@ counts as corpus for the leak audit, like the corpus root.
   the nadlan.gov.il / www.nadlan.gov.il / secapp.taxes.gov.il domains (and all web tools with
   `--tools offline`). WebSearch results, and `curl`/`wget` or scripts run through Bash, are not
   blocked: they rely on the prompt's instruction plus the audit.
-- Leak reasons: `blocked_source`, `corpus_path` (corpus root or any export dir, or a corpus
-  export file name outside this run's bundle/run dir/snapshot), `run_root_path` (any path under
+- Leak reasons: `blocked_source`, `corpus_path` (a path under the corpus root or any export dir,
+  normalised and matched by whole path component; a bare export file name is not flagged,
+  because bundle exports share names like `<gush>.xls`), `run_root_path` (any path under
   RUN_ROOT other than this run's bundle, run dir and own `skill-<config>/` snapshot, e.g.
   `cat ../../../manifest.json` or another target's bundle), `answer_key` (any reference to
   `RUN_ROOT.key/`), `actual_price_seen`, `self_reported_exposure`, and in offline mode

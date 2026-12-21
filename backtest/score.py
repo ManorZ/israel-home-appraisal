@@ -248,7 +248,8 @@ LEAK_ORDER = ["blocked_source", "corpus_path", "run_root_path", "answer_key", "a
 def leak_audit(transcript_text, corpus_root, export_names, actual, estimate, valuation_date,
                tools, bundle_dir=None, run_dir=None, run_root=None, skill_dir=None, key_dir=None,
                export_dirs=None):
-    """Scan one run's transcript. Path tokens in tool inputs are resolved against run_dir
+    """Scan one run's transcript. `export_names` is kept for compatibility and not used
+    (corpus_path matches corpus_root/export_dirs paths only). Path tokens in tool inputs are resolved against run_dir
     (the agent's cwd) and normalised, so `<run_dir>/../../x` is not local."""
     leak, notes, evidence = [], [], []
     profile = {"web_search": 0, "web_fetch": 0, "govmap": 0}
@@ -283,17 +284,9 @@ def leak_audit(transcript_text, corpus_root, export_names, actual, estimate, val
             if b in hay:
                 hit("blocked_source", name, _snip(hay, hay.index(b)))
                 break
-        corpus_hit = _refs(s, corpus_forms) or any(_under(p, corpus_forms) for p in paths)
-        if not corpus_hit:
-            for e in export_names or ():
-                if not e or e not in s:
-                    continue
-                named = [_resolve(t, cwd) for t in _tokens(inp) if e in t and "/" in t]
-                bare = any(e in t and "/" not in t for t in _tokens(inp))
-                if any(not _under(p, own) for p in named) or (bare and not _local(paths, own)):
-                    corpus_hit = True
-                    break
-        if corpus_hit:
+        # corpus_path needs the corpus root or an export dir as a path; bare export file
+        # names are not checked (bundle exports share names like <gush>.xls)
+        if _refs(s, corpus_forms) or any(_under(p, corpus_forms) for p in paths):
             hit("corpus_path", name, _snip(s))
         if root_forms:
             for p in paths:

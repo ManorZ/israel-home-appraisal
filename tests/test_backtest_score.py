@@ -132,10 +132,10 @@ class LeakTests(unittest.TestCase):
         self.assertEqual(audit(t, bundle_dir="/run/t1/bundle")["leak"], [])
         self.assertIn("actual_price_seen", audit(t)["leak"])
 
-    def test_export_basename_inside_bundle_ok(self):
+    def test_export_basename_alone_is_not_corpus_path(self):
         t = jl(use("Bash", {"command": "cat /run/t1/bundle/exports/90101.xls"}))
         self.assertEqual(audit(t, bundle_dir="/run/t1/bundle", exports=["90101.xls"])["leak"], [])
-        self.assertIn("corpus_path", audit(t, exports=["90101.xls"])["leak"])
+        self.assertEqual(audit(t, exports=["90101.xls"])["leak"], [])
         t = jl(use("Bash", {"command": "cat /secret/corpus/x.xls"}))
         self.assertIn("corpus_path", audit(t, bundle_dir="/run/t1/bundle", exports=["90101.xls"])["leak"])
 
@@ -143,7 +143,7 @@ class LeakTests(unittest.TestCase):
         r = audit(jl(use("Read", {"file_path": "/secret/corpus/a.txt"})))
         self.assertIn("corpus_path", r["leak"])
         r = audit(jl(use("Bash", {"command": "cat g90101.xls"})))
-        self.assertIn("corpus_path", r["leak"])
+        self.assertEqual(r["leak"], [])
         r = audit(jl(use("Bash", {"command": "python nadlan_lookup.py"})))
         self.assertIn("blocked_source", r["leak"])
 
@@ -229,6 +229,24 @@ class PathAuditTests(unittest.TestCase):
         r = paudit(jl(use("Read", {"file_path": "/data/exportsX/a.txt"})),
                    export_dirs=["/data/exports"])
         self.assertNotIn("corpus_path", r["leak"])
+
+    def test_bare_export_names_do_not_flag_honest_runs(self):
+        ex = ["90101.xls", "kadima-x.xls"]
+        cmd = "cd %s/exports && python3 %s/scripts/p.py 90101.xls 2>/dev/null" % (BD, SK)
+        r = S.leak_audit(jl(use("Bash", {"command": cmd})), "/secret/corpus", ex, ACTUAL, est(),
+                         D, "full", BD, RD, run_root=ROOT, skill_dir=SK, key_dir=KEY,
+                         export_dirs=["/data/exports"])
+        self.assertEqual(r["leak"], [])
+        w = {"file_path": RD + "/outputs/report.md",
+             "content": "Source 90101.xls; price 25,000 NIS /m2"}
+        r = S.leak_audit(jl(use("Write", w)), "/secret/corpus", ex, ACTUAL, est(), D, "full",
+                         BD, RD, run_root=ROOT, skill_dir=SK, key_dir=KEY,
+                         export_dirs=["/data/exports"])
+        self.assertEqual(r["leak"], [])
+        r = S.leak_audit(jl(use("Bash", {"command": "cat /data/exports/kadima-x.xls"})),
+                         "/secret/corpus", ex, ACTUAL, est(), D, "full", BD, RD, run_root=ROOT,
+                         skill_dir=SK, key_dir=KEY, export_dirs=["/data/exports"])
+        self.assertIn("corpus_path", r["leak"])
 
     def test_skill_tool_is_a_note(self):
         r = paudit(jl(use("Skill", {"skill": "israel-home-appraisal"})))
