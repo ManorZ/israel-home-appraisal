@@ -132,7 +132,7 @@ This blueprint defines the mandatory single-file HTML deliverable generated in P
 
 ## 3. Live Math Engine Rules (Bug Prevention)
 
-1. **Zero hardcoded rounded results or fixed-NIS bid offsets:** Compute `mu_i`, `sigma_i`, `mu`, `sigmaWithin`, `sigmaBetween`, `sigmaTotal`, `naiveSE`, `z-score`, `normCDF(z)`, percentage-based bid bands (from `bid_strategy_params`, capped at `rebuild_ceiling.low_nis` when `cap_walk_away_at_rebuild === true` and rounded down to the step when that cap binds), and comps-matrix totals **from raw constants inside `updateAll()`**. Exact period-to-latest factors (`comp_cool_factors`) must come from `macro_modes`.
+1. **Zero hardcoded rounded results or fixed-NIS bid offsets:** Compute `mu_i`, `sigma_i`, `mu`, `sigmaWithin`, `sigmaBetween`, `sigmaTotal`, `naiveSE`, `z-score`, `normCDF(z)`, percentage-based bid bands (from `bid_strategy_params`, capped at `rebuild_ceiling.low_nis` when `cap_walk_away_at_rebuild === true` and rounded down to the step whenever nearest rounding would exceed the active rebuild ceiling), and comps-matrix totals **from raw constants inside `updateAll()`**. Exact period-to-latest factors (`comp_cool_factors`) must come from `macro_modes`.
 
 2. **Never leave orphaned static tables:** If a table is computed dynamically (e.g., `comps-matrix-body` + `comps-matrix-foot`), remove any dead static-array references from `buildStaticTables()`.
 

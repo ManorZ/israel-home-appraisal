@@ -217,6 +217,14 @@ class BidBands(unittest.TestCase):
         self.assertFalse(slack["walk_away_above_ceiling"])
         self.assertFalse(slack["walk_away_ceiling_binds"])
 
+    def test_walk_away_never_exceeds_active_nonbinding_ceiling(self):
+        # Ceiling active but just above netMu*1.05 (3,381,000 < 3,390,000): nearest rounding
+        # would give 3,400,000 > ceiling, so the rule rounds down instead.
+        b = F.buyer_bands(3_220_000, rebuild_low=3_390_000)
+        self.assertFalse(b["walk_away_ceiling_binds"])
+        self.assertEqual(b["walk_away"], 3_350_000)
+        self.assertFalse(b["walk_away_above_ceiling"])
+
     def test_case6_ask_comparison(self):
         a = F.ask_comparison(3_600_000, 3_400_000, 250_000, 120_000)
         self.assertEqual((a["net_mu"], a["ask_minus_mu"], a["ask_minus_net"], a["all_in"]),

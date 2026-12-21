@@ -150,8 +150,8 @@ AMBIGUITY_CHOICES = {
                    "regression and BMN fits themselves are not modelled (no linear-algebra oracle).",
     "mad": "raw (unscaled) MAD; MAD == 0 -> nothing flagged.",
     "rounding": "SETTLED (SKILL.md Phase 7): each endpoint rounded to the nearest multiple, halves up, step tier "
-                "chosen once from netMu. SETTLED (c9): when rebuild_ceiling_low binds (<= netMu x 1.05), the "
-                "walk-away is rounded DOWN to the step, so it never exceeds the ceiling; otherwise nearest.",
+                "chosen once from netMu. SETTLED (c10): walk-away rounds to nearest unless that would "
+                "exceed an active rebuild_ceiling_low; then it is rounded DOWN, so it never exceeds the ceiling.",
 }
 
 
@@ -587,7 +587,9 @@ def buyer_bands(net_mu, elevated=False, rebuild_low=None):
     o = BUYER_OPEN_ELEVATED if elevated else BUYER_OPEN_STANDARD
     binds = rebuild_low is not None and rebuild_low <= net_mu * WALK_AWAY
     walk_raw = rebuild_low if binds else net_mu * WALK_AWAY
-    walk = math.floor(walk_raw / st) * st if binds else round_nearest(walk_raw, st)
+    walk = round_nearest(walk_raw, st)
+    if rebuild_low is not None and walk > rebuild_low:
+        walk = math.floor(walk_raw / st) * st  # never exceed an active ceiling (c10)
     return {
         "step": st,
         "opening": (round_nearest(net_mu * o[0], st), round_nearest(net_mu * o[1], st)),

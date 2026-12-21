@@ -444,8 +444,9 @@ c7_qa_headless_jsdom	D	`node` + `jsdom`	c7 headless QA tooling
 c7_qa_headless_nan	D	no `NaN`, `undefined` or `Infinity`	c7 headless leaf-text assertion
 c7_qa_headless_capex	D	changes net value (`μ − CapEx`) but leaves `σ_total`	c7 headless CapEx/sigma invariant
 c7_qa_headless_macro	D	switching macro mode changes `μ`	c7 headless macro invariant
-c9_bid_walk_away_round_down	S	When the rebuild ceiling binds, round the walk-away **down** to the step instead, so it never exceeds `rebuild_ceiling_low`.	c9: ceiling-bound walk-away rounds down (else nearest)
-c9_sch_walk_away_round_down	A	rounded **down** to `round_step_nis` when that cap binds (never above `rebuild_ceiling.low_nis`)	c9: schema field rule matches SKILL.md walk-away rounding
-c9_db_walk_away_round_down	D	rounded down to the step when that cap binds	c9: dashboard engine rounds a ceiling-bound walk-away down
+c9_bid_walk_away_round_down	S	round it **down** to the step instead, so it never exceeds `rebuild_ceiling_low` (this always applies when the ceiling binds and is off the step grid).	c9/c10: walk-away rounds down whenever nearest would exceed an active ceiling
+c9_sch_walk_away_round_down	A	unless that would exceed `rebuild_ceiling.low_nis`, in which case it is rounded **down** (never above `rebuild_ceiling.low_nis`)	c9: schema field rule matches SKILL.md walk-away rounding
+c9_db_walk_away_round_down	D	rounded down to the step whenever nearest rounding would exceed the active rebuild ceiling	c9: dashboard engine rounds a ceiling-bound walk-away down
 c9_sch_round_step_build_time	A	The bundle stores the step for the build-time `netMu`; the dashboard recomputes the tier live from `netMu`.	c9: round_step_nis is the build-time tier; dashboard recomputes live
 c9_sch_cbs_mcp_hook	A	**Future MCP/API hook:** MCP wrapper around the CBS price-index API above	c9: CBS hook is an MCP wrapper of the documented API
+bid_walk_never_exceeds_ceiling	S	If the rounded walk-away would exceed an active `rebuild_ceiling_low`, round it **down** to the step instead	Walk-away rounding never exceeds an active rebuild ceiling (c10)

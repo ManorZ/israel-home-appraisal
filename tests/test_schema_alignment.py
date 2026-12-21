@@ -550,11 +550,11 @@ class MinorFollowupsC9(unittest.TestCase):
 
     def test_walk_away_rounds_down_when_ceiling_binds(self):
         rule = _line(S, "**Rational Walk-Away Ceiling:**")
-        self.assertIn("round the walk-away **down** to the step", rule, "SKILL.md walk-away rounding (c9)")
+        self.assertIn("round it **down** to the step instead", rule, "SKILL.md walk-away rounding (c9)")
         self.assertIn("so it never exceeds `rebuild_ceiling_low`", rule)
-        self.assertIn("rounded **down** to `round_step_nis` when that cap binds",
+        self.assertIn("in which case it is rounded **down** (never above `rebuild_ceiling.low_nis`)",
                       _line(A, "walk-away `netMu × (1 + walk_away_pct)`"), "schema field rule (c9)")
-        self.assertIn("rounded down to the step when that cap binds",
+        self.assertIn("rounded down to the step whenever nearest rounding would exceed the active rebuild ceiling",
                       _line(D, "1. **Zero hardcoded rounded results"), "blueprint engine rule (c9)")
         # off-grid ceiling: nearest would give 3,350,000 > 3,330,000; the rule gives 3,300,000
         b = F.buyer_bands(3_280_000, elevated=True, rebuild_low=3_330_000)
