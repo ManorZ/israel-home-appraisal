@@ -489,3 +489,6 @@ gov_gush_interior_only	G	An authority seen only at the edge is listed in `author
 gov_orthophoto_year	G	the bundled tool records it as `orthophoto_year`	c16: photo vintage recorded
 phase5a_conflict_answered_upfront	S	If the user already gave the dwelling count with its cues before you asked, record the conflict as resolved by the user and do not pause again.	c16: no redundant pause when the user answered up front
 schema_gate1_blockers	A	`gate1_blockers` lists what still stops Gate 1	c16: Gate 1 blockers recorded in the record
+gov_detail_zoom_limit	G	GovMap's aerial imagery stops at zoom 20 (about 0.15 m/px). Read small cues on the tool's `aerial_detail` crop	c17: read small cues on the native-zoom detail crop; enlargement adds no detail
+gov_gush_subject_marker	G	the subject and any other marked parcel appear as red markers	c17: gush frame marks the subject
+phase1_gush_subject_marked	S	with the subject marked when it is in the same run	c17: Phase 1 gush frame shows the subject
