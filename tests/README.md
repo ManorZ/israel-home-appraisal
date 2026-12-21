@@ -67,4 +67,7 @@ both locations.
 `test_backtest_*.py` cover the leave-future-out price backtest in `../backtest/` (corpus,
 masking, bundles, naive baseline, scoring and leak audit, CLI). They use a synthetic corpus from
 `backtest_fixture.py` (gush >= 90000) and never call the real `claude` binary or the network
-(`test_backtest_cli.py` uses a fake binary via `BACKTEST_CLAUDE_BIN`). Usage: `backtest/README.md`.
+(`test_backtest_cli.py` uses a fake binary via `BACKTEST_CLAUDE_BIN`, which records its argv
+so the tests can check the permission flags). The CLI tests put RUN_ROOT in its own temp dir,
+because `prepare` refuses an `--out` inside the corpus; the answer key lands next to it in
+`RUN_ROOT.key/`. Usage: `backtest/README.md`.
