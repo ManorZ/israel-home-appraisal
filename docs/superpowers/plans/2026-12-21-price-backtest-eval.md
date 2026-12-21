@@ -62,7 +62,7 @@ The design decisions in the next section turn that request into rules.
    - `--tools offline` (no web, no GovMap) is a second mode for measuring how much the tools add. It is never the headline.
 6. **Leakage audit (checks the instructions; does not replace them).** Each run's transcript, both tool calls and tool results, is scanned:
    - `blocked_source`: a tool call or URL hitting a blocked source (`nadlan.gov.il`, `secapp.taxes.gov.il`, `nadlan_lookup`).
-   - `corpus_path`: a read of a path outside the bundle that contains the corpus root or a corpus export file name.
+   - `corpus_path`: a tool call that references a path under the corpus root or under a folder holding a corpus export file. Bare file names do not count, since bundle exports share names with real exports. Further flags added after the final review: `run_root_path` (another target's files under the run root), `answer_key` (the key folder outside the run root), and the `skill_tool` note.
    - `actual_price_seen`: the target's actual price, as digits with or without commas, ±0, in any tool result. This catches accidental exposure even if the agent does not report it.
    - `future_index`: a `time_index.periods_used` entry after D's month.
    - `self_reported_exposure`: `exposure.saw_subject_price` is true.
