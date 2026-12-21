@@ -96,7 +96,7 @@ counts as corpus for the leak audit, like the corpus root.
   `web_tool` (WebSearch, WebFetch, or a Bash command mentioning `govmap`).
 - Path checks resolve path-like tokens (strings containing `/`) in every tool input against
   the run dir (the agent's cwd) and normalise `..`, so `<run_dir>/../../x` is not "local". A
-  `cd` inside a Bash command is not followed, and a path built at run time (for example by
+  In a Bash command, `cd <path>` statements (split on `;`, `&&`, `||`, newlines) are followed, so relative paths after a `cd` resolve against the new directory; a path built at run time (for example by
   string concatenation in a script) is not seen.
 - The price scan counts results of web/MCP/fetch/browser tools, Bash commands containing an
   `http://`/`https://` URL or `curl`/`wget`/`govmap` (a bare word "http" in a comment does

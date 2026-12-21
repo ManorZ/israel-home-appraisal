@@ -248,6 +248,27 @@ class PathAuditTests(unittest.TestCase):
                          skill_dir=SK, key_dir=KEY, export_dirs=["/data/exports"])
         self.assertIn("corpus_path", r["leak"])
 
+    def test_cd_followed_own_bundle_not_flagged(self):
+        own_bd = ROOT + "/g7790-p212-s2-2026-10-13/bundle"
+        cmd = ("cd %s/skill-with_skill; ls -R . | head -60; "
+               "head -c 3000 ../g7790-p212-s2-2026-10-13/bundle/exports/7790.xls" % ROOT)
+        r = S.leak_audit(jl(use("Bash", {"command": cmd})), "/secret/corpus", [], ACTUAL, est(),
+                         D, "full", own_bd, ROOT + "/skill-with_skill", run_root=ROOT,
+                         skill_dir=SK, key_dir=KEY)
+        self.assertNotIn("run_root_path", r["leak"])
+
+    def test_cd_then_dotdot_other_file_is_run_root_path(self):
+        cmd = "cd %s/skill-with_skill && cat ../manifest.json" % ROOT
+        self.assertIn("run_root_path", paudit(jl(use("Bash", {"command": cmd})))["leak"])
+
+    def test_cd_dotdot_chain_reaches_run_root(self):
+        cmd = "cd ..; cd ..; cd ..; cat manifest.json"
+        self.assertIn("run_root_path", paudit(jl(use("Bash", {"command": cmd})))["leak"])
+
+    def test_cd_into_own_bundle_not_flagged(self):
+        cmd = "cd %s/exports && head 7790.xls ../context.json" % BD
+        self.assertEqual(paudit(jl(use("Bash", {"command": cmd})))["leak"], [])
+
     def test_skill_tool_is_a_note(self):
         r = paudit(jl(use("Skill", {"skill": "israel-home-appraisal"})))
         self.assertEqual(r["leak"], [])

@@ -21,6 +21,7 @@ import json
 import math
 import os
 import re
+import shlex
 import statistics
 
 import backtest  # noqa: F401  (puts tests/ on sys.path)
@@ -207,6 +208,34 @@ def _paths(inp, cwd):
     return [_resolve(t, cwd) for t in _tokens(inp) if "/" in t and "://" not in t]
 
 
+_SEG = re.compile(r"&&|\|\||;|\n")
+
+
+def _bash_paths(cmd, cwd):
+    """Path tokens of a Bash command, following `cd <path>` statements segment by segment.
+    The cd target itself is included (a bare `cd ..` has no '/')."""
+    out = []
+    cur = cwd
+    for seg in _SEG.split(cmd):
+        seg = seg.strip()
+        m = re.match(r"cd(?:\s+(.*))?$", seg, re.S)
+        if m:
+            arg = (m.group(1) or "").strip()
+            try:
+                parts = shlex.split(arg)
+            except ValueError:
+                parts = arg.split()
+            if parts and parts[0] == "--":
+                parts = parts[1:]
+            if parts and parts[0] not in ("-", "~"):
+                tgt = _resolve(parts[0], cur)
+                out.append(tgt)
+                cur = tgt
+            continue
+        out.extend(_paths(seg, cur))
+    return out
+
+
 def _under(path, forms):
     if not os.path.isabs(path):
         return False
@@ -270,8 +299,8 @@ def leak_audit(transcript_text, corpus_root, export_names, actual, estimate, val
     for tid, name, inp in uses:
         s = json.dumps(inp, ensure_ascii=False) if inp is not None else ""
         hay = name + " " + s
-        paths = _paths(inp, cwd)
         cmd = str(inp.get("command", "")) if name == "Bash" and isinstance(inp, dict) else ""
+        paths = _bash_paths(cmd, cwd) if name == "Bash" and isinstance(inp, dict) else _paths(inp, cwd)
         if name == "WebSearch":
             profile["web_search"] += 1
         elif name == "WebFetch":
