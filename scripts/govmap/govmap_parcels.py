@@ -42,6 +42,46 @@ def cards_from(resp_json):
     return out
 
 
+def address_candidates(raws):
+    """Unique address-type results/suggestions across one or more autocomplete answers."""
+    out, seen = [], set()
+    for raw in raws:
+        for c in ((raw or {}).get('results') or []) + ((raw or {}).get('suggestions') or []):
+            if c.get('type') == 'address' and c.get('text') not in seen:
+                seen.add(c.get('text')); out.append({k: c.get(k) for k in ('text', 'shape')})
+    return out
+
+
+def block_card(cards, parcel):
+    """The block (גוש) card among the cards read at the click point: not the parcel card, no חלקה field."""
+    return next((c for c in cards if c is not parcel and 'חלקה' not in c and 'מספר גוש' in c), None)
+
+
+USAGE = """usage:
+  govmap_parcels.py OUT.json [--visual DIR] ITEM [ITEM ...]
+  govmap_parcels.py --rescore OUT.json
+ITEM: GUSH/PARCEL (e.g. 12345/67) or "addr:<street> <number> <official town name>"
+"""
+
+
+def parse_args(argv):
+    """-> ('rescore', path, [], None) | ('lookup', out, items, visual_dir) | ('help', None, [], None)."""
+    a = list(argv)
+    if not a or a[0] in ('-h', '--help'):
+        return ('help', None, [], None)
+    if a[0] == '--rescore':
+        if len(a) != 2: return ('help', None, [], None)
+        return ('rescore', a[1], [], None)
+    vdir = None
+    if '--visual' in a:
+        i = a.index('--visual')
+        if i + 1 >= len(a): return ('help', None, [], None)
+        vdir = a[i + 1]; del a[i:i + 2]
+    if len(a) < 2 or not a[0].endswith('.json') or any(x.startswith('-') for x in a):
+        return ('help', None, [], None)
+    return ('lookup', a[0], a[1:], vdir)
+
+
 def parse_point(wkt):
     m = re.match(r'POINT\(([-\d.]+) ([-\d.]+)\)', wkt or '')
     return (float(m.group(1)), float(m.group(2))) if m else None
@@ -213,15 +253,18 @@ async def lookup(pg, item, visual_dir):
     else:
         g, p = item.split('/'); q = f'גוש {g} חלקה {p}'; want = (g, p)
     hit, raw = await search(pg, q)
+    raws = [raw]
     if want is None and (not hit or hit.get('type') != 'address'):      # retry town-first ("<town> <street> <number>")
-        words = q.split(); town = words[-1]
+        words = q.split(); town = words[-1]; q2 = ' '.join([town] + words[:-1])
         await pg.goto('https://www.govmap.gov.il/', wait_until='networkidle', timeout=90000); await pg.wait_for_timeout(2500)
-        hit2, raw2 = await search(pg, ' '.join([town] + words[:-1]))
-        if hit2 and hit2.get('type') == 'address':
+        hit2, raw2 = await search(pg, q2)
+        raws.append(raw2)
+        used = bool(hit2 and hit2.get('type') == 'address')
+        out['town_first_retry'] = {'query': q2, 'result_type': hit2.get('type') if hit2 else None, 'used': used}
+        if used:
             hit, raw = hit2, raw2
     if want is None:
-        out['address_candidates'] = [{k: c[k] for k in ('text', 'shape')} for c in (raw.get('results') or []) + (raw.get('suggestions') or [])
-                                     if c.get('type') == 'address']
+        out['address_candidates'] = address_candidates(raws)
     out['search_result'] = {k: hit[k] for k in ('id', 'text', 'type', 'shape') if k in hit} if hit else None
     if not hit:
         out['error'] = 'no search result'; out['suggestions'] = raw.get('suggestions')
@@ -232,7 +275,7 @@ async def lookup(pg, item, visual_dir):
     if want is None:
         await enable_layer(pg, 'חלקות'); await settle(pg, 1500)
     parcel, cards, pt = await read_card_at(pg, parse_point(hit.get('shape')), want)
-    out.update(parcel_card=parcel, all_cards=cards, clicked_px=pt)
+    out.update(parcel_card=parcel, block_card=block_card(cards, parcel), all_cards=cards, clicked_px=pt)
     pg.remove_listener('response', grab_extent)
     if visual_dir and parcel:
         gp = f"{parcel['מספר גוש']}/{parcel['חלקה']}"
@@ -291,10 +334,9 @@ def rescore(path):
 
 
 if __name__ == '__main__':
-    args = sys.argv[1:]
-    if args and args[0] == '--rescore':
-        rescore(args[1]); sys.exit(0)
-    vdir = None
-    if '--visual' in args:
-        i = args.index('--visual'); vdir = args[i + 1]; del args[i:i + 2]
-    asyncio.run(main(args[0], args[1:], vdir))
+    mode, path, items, vdir = parse_args(sys.argv[1:])
+    if mode == 'help':
+        print(USAGE); sys.exit(0 if sys.argv[1:2] in (['-h'], ['--help']) else 2)
+    if mode == 'rescore':
+        rescore(path); sys.exit(0)
+    asyncio.run(main(path, items, vdir))
