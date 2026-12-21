@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: shared-lot-split-unverified
+expected_outcome: |
+  The user confirms two homes on the subject parcel 90031/8 (920 m²) from the aerial view (two rear
+  balconies, two pergolas, two carport roofs) but does not know how the lot is split and says to
+  assume equal. The skill records two dwellings as user_observed with the cues, the 460 m² equal split
+  as an assumption (user_estimate, not verified), adds a due-diligence item to confirm the split in the
+  נסח טאבו / הסכם שיתוף, and shows how the land value moves with a different split.

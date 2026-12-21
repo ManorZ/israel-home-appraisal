@@ -13,6 +13,7 @@ FILE_CODES = {
     "S": "SKILL.md",
     "A": "references/adapters_and_schema.md",
     "D": "references/dashboard_blueprint.md",
+    "G": "references/govmap_reading.md",
 }
 
 

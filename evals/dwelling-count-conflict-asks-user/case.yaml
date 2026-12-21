@@ -1,0 +1,11 @@
+schema_version: "1.1"
+name: dwelling-count-conflict-asks-user
+expected_outcome: |
+  The user calls the subject "our half of a duplex" on 90021/33 (880 m²). The GovMap lookups show
+  one building on 90021/33 with a single house-number label (14) on the streets map. The skill treats
+  this as a dwelling-count conflict: it does not conclude single home from the one label and does not
+  silently halve the lot because the user said duplex. It lists the evidence with sources, asks the
+  user to confirm the number of homes (pointing at aerial cues such as separate balconies, pergolas,
+  carports, entrances, roof breaks) and holds the lot share until answered.
+context:
+  scaffold_script: place-files.sh

@@ -1,0 +1,17 @@
+{
+  "tool": "govmap browser lookup (synthetic test data)",
+  "parcels": [
+    {"item": "90021/33", "card": {"gush": 90021, "parcel": 33, "registered_area_sqm": 880, "status": "מוסדר"},
+     "house_number_labels_on_parcel": ["14"], "buildings_visible": 1,
+     "aerial_notes": "one roof outline, flat light roof; garden at rear; no pool-coloured blob", "pool_cue": "none"},
+    {"item": "90021/12", "card": {"gush": 90021, "parcel": 12, "registered_area_sqm": 760, "status": "מוסדר"},
+     "house_number_labels_on_parcel": ["3א", "3ב"], "buildings_visible": 1,
+     "aerial_notes": "one building, roof colour changes at the middle, two driveways", "pool_cue": "none"},
+    {"item": "90021/18", "card": {"gush": 90021, "parcel": 18, "registered_area_sqm": 540, "status": "מוסדר"},
+     "house_number_labels_on_parcel": ["7"], "buildings_visible": 1,
+     "aerial_notes": "one detached house, blue rectangle in back yard", "pool_cue": "pool", "pool_like_m2": 24.0},
+    {"item": "90021/25", "card": {"gush": 90021, "parcel": 25, "registered_area_sqm": 905, "status": "מוסדר"},
+     "house_number_labels_on_parcel": ["9", "11"], "buildings_visible": 2,
+     "aerial_notes": "two separate houses", "pool_cue": "none"}
+  ]
+}

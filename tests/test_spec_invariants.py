@@ -2,7 +2,7 @@
 
 Every behaviour-defining rule of the skill is pinned by a verbatim anchor
 substring in SKILL.md or references/*.md (table: tests/spec_invariants.tsv,
-columns: id, file code, anchor, meaning; S=SKILL.md, A=adapters_and_schema.md,
+columns: id, file code, anchor, meaning; S=SKILL.md, A=adapters_and_schema.md, G=govmap_reading.md,
 D=dashboard_blueprint.md). One generated test per invariant. A failure means a
 rule was removed or reworded: either restore it, or consciously update the
 anchor (and the oracle / eval expectations that depend on it).
@@ -67,7 +67,12 @@ class DashboardBlueprintInvariants(unittest.TestCase):
     """references/dashboard_blueprint.md: layout, reactivity engine, 16-item QA checklist."""
 
 
-_CLASS = {"S": SkillMdInvariants, "A": AdaptersSchemaInvariants, "D": DashboardBlueprintInvariants}
+class GovmapReadingInvariants(unittest.TestCase):
+    """references/govmap_reading.md: parcel card, labels, orthophoto cues, dwelling count and lot share."""
+
+
+_CLASS = {"S": SkillMdInvariants, "A": AdaptersSchemaInvariants, "D": DashboardBlueprintInvariants,
+          "G": GovmapReadingInvariants}
 for _id, _code, _anchor, _meaning in INVARIANTS:
     _name = "test_" + re.sub(r"\W", "_", _id)
     assert not hasattr(_CLASS[_code], _name), "duplicate invariant id " + _id

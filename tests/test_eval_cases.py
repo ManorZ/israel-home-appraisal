@@ -24,6 +24,7 @@ EXPECTED_CASES = {
     "lotv-uncertainty-table", "buyer-bid-bands-elevated-risk",
     "seller-role-inverted-bands", "no-prior-sale-renormalizes-weights",
     "address-parcel-mismatch-asks-user", "address-parcel-mismatch-found-in-lookups",
+    "dwelling-count-conflict-asks-user", "shared-lot-split-unverified",
 }
 
 

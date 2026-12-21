@@ -31,7 +31,7 @@ adapter_routing_rule	S	**Routing rule:** Before asking the user for any input, c
 cat_a_label	S	Category A: Detached / Plot (`בית בודד` / `מגרש`)	Category A
 cat_b_label	S	Category B: Semi-Detached / Duplex (`דו-משפחתי` / `קוטג'`)	Category B
 cat_c_label	S	Category C: Condo / Apartment (`דירה` / `דירת גן` / `פנטהאוז`)	Category C
-cat_lot_lookup_mandatory	S	| **Parcel-area lookup needed?** | **Mandatory** for recent comps + subject | **Mandatory** (verify equal vs. unequal split on orthophoto!) | **Skip** for standard towers	Lot lookup mandatory A/B, skip C
+cat_lot_lookup_mandatory	S	| **Parcel-area lookup needed?** | **Mandatory** for recent comps + subject | **Mandatory** (check the dwelling count on the orthophoto; the split comes from the registry, see `references/govmap_reading.md`) | **Skip** for standard towers	Lot lookup mandatory A/B, skip C
 cat_b_half_trap	S	`part_sold = 0.50` representing 100% of one duplex unit!	Cat B data trap
 cat_m5_disabled_condo	S	| **Disabled** (replace with Gross-Yield Check M7 if rent data exists) |	M5 disabled for condos
 density_dense	S	**Dense** ($n \ge 20$ comparable clean deals in last 18 months)	Dense threshold n>=20 / 18 mo
@@ -455,3 +455,19 @@ phase1_mismatch_stop_and_ask	S	**stop and raise it explicitly**	c12: any address
 phase1_mismatch_pause	S	ask the user which `(gush, parcel, sub_parcel)` is the subject (`[PAUSE]`)	c12: the user decides the subject parcel
 phase1_mismatch_record	S	keep the mismatch as a forensic finding plus a due-diligence item	c12: decision recorded with provenance, mismatch kept for Tabu check
 gate1_mismatch_resolved	S	Any `ADDRESS_PARCEL_MISMATCH` must be resolved by the user, not by inference, before Gate 1 passes.	c12: Gate 1 requires the mismatch resolved by the user
+phase5a_govmap_reading_ref	S	**Read GovMap cards, house-number labels and orthophotos per `references/govmap_reading.md`.**	c13: Phase 5A points to the GovMap reading guide
+phase5a_dwelling_count_conflict	S	**Dwelling-count check (`DWELLING_COUNT_CONFLICT`):**	c13: labels / aerial / user / part_sold disagreement on home count is named
+phase5a_dwelling_stop_ask	S	**stop and ask the user** (`[PAUSE]`): list the evidence with its source and name the cues to check	c13: the user resolves a dwelling-count conflict
+phase5a_no_label_or_halving	S	Do not settle it from the label count, and do not halve the lot only because the user said duplex.	c13: neither one label nor "duplex" alone settles the lot share
+phase5a_equal_split_estimate	S	**An equal split of a shared parcel without a `נסח טאבו` / `הסכם שיתוף` is `user_estimate`**	c13: an unverified equal split is an assumption
+phase5a_split_dd_sensitivity	S	add a due-diligence item to confirm the split and report a lot-share sensitivity	c13: split gets a DD item and a sensitivity
+catb_split_from_registry	S	the split comes from the registry, see `references/govmap_reading.md`	c13: Category B split is a registry fact, not an orthophoto reading
+gov_core_rule	G	GovMap images are evidence, not facts.	c13: guide core rule
+gov_label_not_per_dwelling	G	One label is drawn per building or entrance, **not per dwelling**.	c13: one house number does not mean one home
+gov_mirror_cues	G	**Two or more different cue types that repeat in mirror image** are evidence of two homes. One label alone never decides it.	c13: dwelling count from repeated independent cues
+gov_conflict_code	G	**`DWELLING_COUNT_CONFLICT`:** when any two of these disagree on how many homes stand on the subject parcel, **stop and ask the user** (`[PAUSE]`).	c13: conflict raised to the user
+gov_split_registry	G	**The split is a registry fact.**	c13: split only from Tabu / co-ownership agreement
+gov_split_user_estimate	G	Tag it `user_estimate` (also when the user says "assume equal").	c13: assumed equal split is user_estimate
+gov_split_sensitivity	G	Report a lot-share sensitivity: the land component and the headline value at the equal share and at least one smaller and one larger share.	c13: split sensitivity reported
+gov_auto_cue_not_finding	G	An automatic colour test (for example a blue-blob area threshold) is a cue to look again, not a finding.	c13: automated pool detection must be confirmed by eye
+gov_050_rule_link	G	When one building carries one label and there is no second sale, it stays `INCOMPLETE_SHARE`.	c13: ties aerial reading to Phase 4 step 5
