@@ -314,20 +314,26 @@ function clean_tax_exports(raw_rows, scopes, statutory_caps):
             deal.is_complete_unit = True
             deal.flags.add("SHARED_LOT_HALF_UNIT")
 
-    # 6. Exclude non-comparable / incomplete filings (log every exclusion!)
+    # 6. Exclude non-comparable / incomplete filings from price comps (log every exclusion; excluded stays in the audit table)
     valid, excluded = partition(grouped, rules=[
         "year_built == 0",
-        "built_area_sqm <= 5",
+        "built_area_sqm <= 5",   # land-only filing: kept as a land/plot reference when its share is complete
         "part_sold_sum < 0.25 and not verified_condo",
-        "not deal.is_complete_unit and deal.part_sold_sum < 0.98"
+        "not deal.is_complete_unit and 0.25 <= deal.part_sold_sum < 0.99"   # reason INCOMPLETE_SHARE
     ])
 
-    # 7. Chronological year_built regression check across repeat sales
-    for parcel_history in group_by_parcel(valid):
-        for prev_deal, next_deal in consecutive_pairs_by_date(parcel_history):
-            if next_deal.year_built < prev_deal.year_built:
-                next_deal.flags.add("YEAR_BUILT_REGRESSION")
+    # 7. Year-built regression vs the max year_built of ANY earlier deal, over ALL grouped deals (excluded too)
+    for unit_history in group_by(grouped, key=(gush, parcel, sub_parcel)):
+        max_earlier = 0
+        for deal in sorted_by_date(unit_history):
+            if deal.year_built and deal.year_built < max_earlier:
+                deal.flags.add("YEAR_BUILT_REGRESSION")
                 # Exclude from M4 anchor qualification and M5 depreciation until verified
+            max_earlier = max(max_earlier, deal.year_built)
+
+    # Phase 5A (after geometry): |built_area_sqm - registered_lot_sqm| <= 2 on a single-family/duplex home ->
+    # flag "LOT_AREA_EQ_BUILT_AREA", list it in the excluded-deals audit, and
+    # drop it from every built-area-dependent use (M1 built-area adjustments, M5 net land per sqm, M6 hedonic OLS).
 
     return valid, excluded, neighbor_audit
 ```

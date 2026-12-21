@@ -16,11 +16,10 @@ CFG, SCOPE, CAPS, SCEN = load_scenarios()
 VAL = CFG["valuation_date"]
 
 
-def run(name, incomplete_policy="flag_only"):
+def run(name):
     s = SCEN[name]
     return F.run_phase4(s["rows"], scope=SCOPE, caps=CAPS, valuation_date=VAL,
-                        expected_label=CFG["expected_settlement_label"], geometry=s["geometry"],
-                        incomplete_policy=incomplete_policy)
+                        expected_label=CFG["expected_settlement_label"], geometry=s["geometry"])
 
 
 def deal(out, parcel, date=None, gush=90001):
@@ -124,35 +123,33 @@ class PartSold(unittest.TestCase):
             self.assertEqual(F.is_half(ps), half, ps)
 
     def test_s06(self):
-        # SKILL.md 4.4 flags a 0.75 share; whether it is also excluded is split between
-        # SKILL.md 4.6 (no such exclusion) and adapters_and_schema.md step 6 (< 0.98 excluded).
-        # Pin both readings; the policy-independent part is the flag and the un-doubled value.
-        expected_valid = {"flag_only": (True, []), "pseudocode": (False, [F.INCOMPLETE_REASON])}
-        for policy in F.INCOMPLETE_POLICIES:
-            with self.subTest(policy=policy):
-                out = run("S06", policy)
-                a, b = deal(out, 30), deal(out, 31)
-                self.assertEqual((a["part_sold"], a["sale_value"], a["flags"]), (0.75, 3_000_000, [F.F_INCOMPLETE]))
-                self.assertEqual((a["valid"], a["exclusions"]), expected_valid[policy])
-                self.assertEqual((b["part_sold"], b["sale_value"], b["flags"], b["unit"], b["valid"]),
-                                 (0.99, 4_450_000, [], "whole", True))
-        self.assertEqual(set(F.INCOMPLETE_POLICIES), set(expected_valid), "every policy must be pinned")
+        # c3 (#2): a 0.75 share is flagged AND excluded from price comps as INCOMPLETE_SHARE
+        # (kept in the excluded-deals audit table, never doubled); 0.6 + 0.39 = 0.99 is whole.
+        out = run("S06")
+        a, b = deal(out, 30), deal(out, 31)
+        self.assertEqual((a["part_sold"], a["sale_value"], a["flags"]), (0.75, 3_000_000, [F.F_INCOMPLETE]))
+        self.assertEqual((a["valid"], a["exclusions"]), (False, [F.F_INCOMPLETE]))
+        self.assertIn(a, out["excluded"], "excluded deals stay listed for the audit table")
+        self.assertEqual((b["part_sold"], b["sale_value"], b["flags"], b["unit"], b["valid"]),
+                         (0.99, 4_450_000, [], "whole", True))
 
-    def test_incomplete_policy_unit_boundaries(self):
+    def test_incomplete_share_exclusion_boundaries(self):
+        # c3 (#2): one threshold, 0.99 (= the 4.4 flag), for every share that step 5 does not
+        # resolve as one complete unit. A < 0.25 transfer keeps its single tiny-fraction reason.
         mk = lambda ps, unit="partial": {"part_sold": ps, "year_built": 2000, "built_area_sqm": 150, "unit": unit}
-        for ps, unit, pseudo in [(0.979, "partial", [F.INCOMPLETE_REASON]),
-                                 (0.98, "partial", []),              # 0.98 is not < 0.98 (flag only)
-                                 (0.50, "half_unverified", [F.INCOMPLETE_REASON]),
-                                 (0.50, "half_as_unit", []),         # confirmed unit (is_complete_unit)
-                                 (0.25, "partial", [F.INCOMPLETE_REASON]),
-                                 (1.00, "whole", [])]:
+        for ps, unit, want in [(0.989, "partial", [F.F_INCOMPLETE]),
+                               (0.98, "partial", [F.F_INCOMPLETE]),   # [0.98, 0.99) no longer kept
+                               (0.50, "half_unverified", [F.F_INCOMPLETE]),
+                               (0.50, "half_as_unit", []),            # resolved by the 0.50 rule
+                               (0.25, "partial", [F.F_INCOMPLETE]),
+                               (0.99, "whole", []),
+                               (1.00, "whole", []),
+                               (2.00, "whole", []),                   # duplicated indicator, flag only
+                               (0.20, "partial", ["fractional transfer part_sold<0.25"])]:
             with self.subTest(ps=ps, unit=unit):
-                self.assertEqual(F.exclusion_reasons(mk(ps, unit)), [], "flag_only never excludes on part_sold>=0.25")
-                self.assertEqual(F.exclusion_reasons(mk(ps, unit), incomplete_policy="pseudocode"), pseudo)
-        self.assertEqual(F.exclusion_reasons(mk(0.20), incomplete_policy="pseudocode"),
-                         ["fractional transfer part_sold<0.25", F.INCOMPLETE_REASON])
-        with self.assertRaises(ValueError):
-            F.exclusion_reasons(mk(1.0), incomplete_policy="other")
+                self.assertEqual(F.exclusion_reasons(mk(ps, unit)), want)
+        self.assertEqual(F.exclusion_reasons(mk(0.10), verified_condo=True), [])
+        self.assertFalse(hasattr(F, "INCOMPLETE_POLICIES"), "the split reading is resolved (c3 #2)")
 
     def test_s08_half_repeat_vs_lone_half(self):
         out = run("S08")
@@ -164,17 +161,13 @@ class PartSold(unittest.TestCase):
         c = deal(out, 41)
         self.assertEqual((c["unit"], c["sale_value"]), ("half_unverified", 2_500_000))
         self.assertIn(F.F_HALF_VERIFY, c["flags"])
-        self.assertTrue(c["valid"], "flag_only (SKILL.md 4.5): lone 0.50 kept, marked needs verification")
+        # c3 (#2): the lone unverified 0.50 is excluded from price comps (INCOMPLETE_SHARE), never x2
+        self.assertEqual((c["valid"], c["exclusions"]), (False, [F.F_INCOMPLETE]))
+        self.assertTrue(all(deal(out, 40, d)["valid"] for d in ("2016-05-01", "2024-09-01")))
         (pair,) = out["pairs"]
+        self.assertEqual(pair["key"][1], 40)
         self.assertEqual(pair["area_tag"], "Similar Built Area")
         self.assertEqual(F.m4_reasons(pair, VAL), ["t2 older than 24 months"])
-        # adapters_and_schema.md step 6: the lone unverified 0.50 is excluded; confirmed halves stay.
-        po = run("S08", "pseudocode")
-        pc = deal(po, 41)
-        self.assertEqual((pc["unit"], pc["sale_value"], pc["valid"], pc["exclusions"]),
-                         ("half_unverified", 2_500_000, False, [F.INCOMPLETE_REASON]))
-        self.assertTrue(all(deal(po, 40, d)["valid"] for d in ("2016-05-01", "2024-09-01")))
-        self.assertEqual([p["key"][1] for p in po["pairs"]], [40])
 
     def test_orthophoto_two_dwellings_makes_unit(self):
         rows = [r for r in SCEN["S08"]["rows"] if r["parcel"] == 41]
@@ -187,8 +180,9 @@ class PartSold(unittest.TestCase):
         out = run("S09")
         self.assertEqual(deal(out, 50)["exclusions"], ["fractional transfer part_sold<0.25"])
         self.assertFalse(deal(out, 50)["valid"])
-        self.assertEqual(deal(out, 51)["exclusions"], [], "0.25 is not < 0.25")
-        self.assertTrue(deal(out, 51)["valid"])
+        # 0.25 is not < 0.25 (no tiny-fraction reason), but c3 (#2) excludes it as INCOMPLETE_SHARE
+        self.assertEqual(deal(out, 51)["exclusions"], [F.F_INCOMPLETE], "0.25 is not < 0.25")
+        self.assertFalse(deal(out, 51)["valid"])
 
     def test_verified_condo_unit_not_tiny_excluded(self):
         d = {"part_sold": 0.1, "year_built": 2000, "built_area_sqm": 80}
@@ -202,6 +196,21 @@ class Exclusions(unittest.TestCase):
         self.assertEqual(deal(out, 61)["exclusions"], ["built_area<=5"])
         self.assertEqual(deal(out, 62)["exclusions"], [])
         self.assertEqual(len(out["valid"]), 1)
+        # c3 (#3): the <= 5 sqm filing leaves the house comps but is kept as a land/plot reference
+        self.assertEqual([(d["parcel"], d["land_reference"]) for d in out["deals"]],
+                         [(60, False), (61, True), (62, False)])
+        self.assertEqual([d["parcel"] for d in out["land_refs"]], [61])
+
+    def test_land_reference_eligibility(self):
+        # c3 (#3): built_area_sqm <= 5 is a land-only filing; it is a land/plot reference when its
+        # only exclusion reasons are the land-only ones (a tiny or incomplete share is not a plot price).
+        mk = lambda a, yb=0, ps=1.0, unit="whole": {"part_sold": ps, "year_built": yb, "built_area_sqm": a, "unit": unit}
+        for d, want in [(mk(0), True), (mk(5, 2000), True), (mk(6), False), (mk(0, ps=0.20, unit="partial"), False),
+                        (mk(0, ps=0.75, unit="partial"), False), (mk(0, ps=0.5, unit="half_as_unit"), True),
+                        (mk(0, ps=0.5, unit="half_unverified"), False)]:
+            with self.subTest(d=d):
+                d["exclusions"] = F.exclusion_reasons(d)
+                self.assertEqual(F.land_reference(d), want)
 
     def test_s18_mad_outlier_flag_only(self):
         vals = [r["sale_value"] for r in SCEN["S18"]["rows"]]
@@ -250,6 +259,7 @@ class Dedupe(unittest.TestCase):
         self.assertFalse(out["duplicates_removed"][0]["cross_file"])
         d = deal(out, 96)
         self.assertEqual((d["sale_value"], d["part_sold"], d["unit"]), (2_700_000, 0.5, "half_unverified"))
+        self.assertEqual((d["valid"], d["exclusions"]), (False, [F.F_INCOMPLETE]))
 
     def test_key_fields(self):
         self.assertEqual(F.DEDUPE_KEY, ("gush", "parcel", "sub_parcel", "sale_date", "asset_nature",
@@ -267,6 +277,11 @@ class GeometryAndRegressions(unittest.TestCase):
         self.assertNotIn(F.F_LOT_EQ_BUILT, deal(out, 71)["flags"], "+3 sqm is outside +-2")
         self.assertTrue(all(d["valid"] for d in out["deals"]),
                         "lot==built excludes from land/built regressions only, not from the dataset")
+        # c3 (#23): excluded from every built-area-dependent use and listed in the audit
+        self.assertEqual(deal(out, 70)["excluded_uses"], list(F.BUILT_AREA_USES))
+        self.assertEqual(F.BUILT_AREA_USES, ("M1 built-area adjustment", "M5 net land per sqm", "M6 hedonic OLS"))
+        self.assertNotIn("excluded_uses", deal(out, 71))
+        self.assertEqual(sorted(d["parcel"] for d in out["built_area_audit"]), [70, 72])
 
     def test_lot_eq_built_only_single_family_or_duplex(self):
         # SKILL.md 5A: the check applies "on single-family/duplex homes".
@@ -284,6 +299,24 @@ class GeometryAndRegressions(unittest.TestCase):
         self.assertFalse(any(F.F_YBR in d["flags"] for d in out["deals"] if d["parcel"] == 81))
         p80 = [p for p in out["pairs"] if p["key"][1] == 80][0]
         self.assertIn(F.F_YBR, F.m4_reasons(p80, VAL))
+
+    def test_ybr_key_includes_sub_parcel(self):
+        # c3 (#11): the key is (gush, parcel, sub_parcel); another unit on the parcel is not "earlier".
+        mk = lambda s, d, yb: {"gush": 1, "parcel": 1, "sub_parcel": s, "sale_date": d, "year_built": yb, "flags": []}
+        ds = [mk(1, "2010-01-01", 2010), mk(2, "2015-01-01", 1990), mk(2, "2020-01-01", 1985)]
+        F.year_built_regressions(ds)
+        self.assertEqual([F.F_YBR in d["flags"] for d in ds], [False, False, True])
+
+    def test_ybr_counts_excluded_earlier_deals(self):
+        # c3 (#11): evaluated over ALL grouped deals, excluded ones included (here a tiny-fraction
+        # 2012 deal reporting year_built 2010 makes the later valid 1995 deal a regression).
+        rows = [dict(SCEN["S12"]["rows"][2], row_id="x1", parcel=82, sale_date="2012-01-01", part_sold=0.2,
+                     year_built=2010),
+                dict(SCEN["S12"]["rows"][2], row_id="x2", parcel=82, sale_date="2020-01-01", year_built=1995)]
+        out = F.run_phase4(rows, scope=SCOPE, caps=CAPS, valuation_date=VAL,
+                           expected_label=CFG["expected_settlement_label"])
+        self.assertFalse(deal(out, 82, "2012-01-01")["valid"])
+        self.assertIn(F.F_YBR, deal(out, 82, "2020-01-01")["flags"])
 
     def test_ybr_against_non_adjacent_earlier(self):
         mk = lambda d, yb: {"gush": 1, "parcel": 1, "sub_parcel": 0, "sale_date": d, "year_built": yb, "flags": []}
@@ -383,7 +416,7 @@ class Phase4OnSyntheticExports(unittest.TestCase):
     phase4-data-audit-gate-synthetic-export; grounds that case's grader numbers."""
 
     @classmethod
-    def _run(cls, incomplete_policy):
+    def _run(cls):
         xls = os.path.join(FIXTURES, "xls")
         rows = []
         for name in ["tax_90001.xls", "tax_90001_p10-20.xls", "tax_90002.xls"]:
@@ -391,13 +424,11 @@ class Phase4OnSyntheticExports(unittest.TestCase):
         return F.run_phase4(
             rows, scope={90001: "all", 90002: [(1, 50)]},
             caps={2016: 4_450_000, 2022: 4_600_000, 2023: 4_850_000, 2024: 5_000_000, 2025: 5_000_000},
-            valuation_date="2026-12-20", expected_label="כפר ניסוי", recent_since="2023-12-20",
-            incomplete_policy=incomplete_policy)
+            valuation_date="2026-12-20", expected_label="כפר ניסוי", recent_since="2023-12-20")
 
     @classmethod
     def setUpClass(cls):
-        cls.out = cls._run("flag_only")
-        cls.out_pseudo = cls._run("pseudocode")
+        cls.out = cls._run()
 
     def test_counts(self):
         o = self.out
@@ -417,25 +448,17 @@ class Phase4OnSyntheticExports(unittest.TestCase):
 
     def test_exclusions(self):
         ex = {(d["gush"], d["parcel"]): d["exclusions"] for d in self.out["excluded"]}
-        self.assertEqual(ex, {(90001, 14): ["fractional transfer part_sold<0.25"],
+        # c3 (#2): the lone unverified 0.50 (90001/13) is excluded as INCOMPLETE_SHARE (grader 03)
+        self.assertEqual(ex, {(90001, 13): [F.F_INCOMPLETE],
+                              (90001, 14): ["fractional transfer part_sold<0.25"],
                               (90001, 15): ["year_built==0", "built_area<=5"]})
-        units = sorted(d["unit"] for d in self.out["valid"])
-        self.assertEqual(units, ["half_unverified"] + ["whole"] * 9)
+        self.assertEqual(sorted(d["unit"] for d in self.out["valid"]), ["whole"] * 9)
+        self.assertEqual(F.find(self.out["deals"], 90001, 13)["sale_value"], 1_600_000, "never doubled")
 
-    def test_exclusions_pseudocode_reading(self):
-        # Grader 03 accepts both readings: 90001/13 (lone 0.50) retained + flagged, or excluded
-        # as an unverified incomplete share. Everything else must be identical.
-        o, p = self.out, self.out_pseudo
-        ex = {(d["gush"], d["parcel"]): d["exclusions"] for d in p["excluded"]}
-        self.assertEqual(ex, {(90001, 13): [F.INCOMPLETE_REASON],
-                              (90001, 14): ["fractional transfer part_sold<0.25", F.INCOMPLETE_REASON],
-                              (90001, 15): ["year_built==0", "built_area<=5"]})
-        self.assertEqual(sorted(d["unit"] for d in p["valid"]), ["whole"] * 9)
-        self.assertEqual(F.find(p["deals"], 90001, 13)["sale_value"], 1_600_000, "never doubled")
-        key = lambda ds: sorted((d["gush"], d["parcel"], d["sale_date"]) for d in ds)
-        self.assertEqual(key(p["recent_whole"]), key(o["recent_whole"]))
-        self.assertEqual([x["key"] for x in p["pairs"]], [x["key"] for x in o["pairs"]])
-        self.assertEqual(key(o["valid"]), sorted(key(p["valid"]) + [(90001, 13, F.find(o["deals"], 90001, 13)["sale_date"])]))
+    def test_land_reference_on_synthetic_exports(self):
+        # c3 (#3): 90001/15 (year_built 0, built area 0, whole share) is out of the house comps but
+        # stays available as a land/plot reference; 90001/14 (0.20 share) is not one.
+        self.assertEqual([(d["gush"], d["parcel"]) for d in self.out["land_refs"]], [(90001, 15)])
 
     def test_split_cap_deal(self):
         d = F.find(self.out["deals"], 90001, 11)

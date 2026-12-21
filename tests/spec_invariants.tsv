@@ -34,7 +34,7 @@ cat_b_half_trap	S	`part_sold = 0.50` representing 100% of one duplex unit!	Cat B
 cat_m5_disabled_condo	S	| **Disabled** (replace with Gross-Yield Check M7 if rent data exists) |	M5 disabled for condos
 density_dense	S	**Dense** ($n \ge 20$ comparable clean deals in last 18 months)	Dense threshold n>=20 / 18 mo
 density_dense_window	S	Tighten recency window to 6–18 months	Dense window
-density_moderate	S	**Moderate** ($n = 6\text{--}19$ clean deals in last 24–36 months)	Moderate 6-19
+density_moderate	S	**Moderate** (not Dense, and $n \ge 6$ clean deals in last 36 months)	Moderate = not Dense and n>=6 in 36 mo (c3 #16: one window set, no overlap)
 density_moderate_window	S	Use 24–48 month window with explicit time adjustments	Moderate window
 density_sparse	S	**Sparse** ($n < 6$ clean deals in last 36 months)	Sparse <6
 density_sparse_warning	S	emit an explicit Low-Sample Confidence Warning	Sparse warning required
@@ -81,15 +81,15 @@ p4_similar_area	S	**Similar Built Area** ($|\Delta \text{area}| \le \max(25\text
 p4_major_expansion	S	**Major Expansion** (excluded from pure time-trend CAGR!)	Expansion excluded from CAGR
 p4_audit_gate	S	Report a concise Data Audit Gate	Audit gate report
 p5a_lot_eq_built	S	`|built_area_sqm - registered_lot_sqm| <= 2`	Lot==built +-2 clerical error (schema field names, c2 #15)
-p5a_lot_eq_built_exclude	S	Exclude those from net-land-per-sqm and built-area regressions!	Exclusion scope
+p5a_lot_eq_built_exclude	S	Exclude those from every built-area-dependent use (M1 built-area adjustments, M5 net-land-per-sqm, M6 / built-area regressions) and list them in the excluded-deals audit as `LOT_AREA_EQ_BUILT_AREA`.	Lot==built exclusion scope = every built-area use + audit (c3 #23)
 p5a_ybr_def	S	`t2.year_built < t1.year_built`, regardless of whether built area changed	YEAR_BUILT_REGRESSION condition
 p5a_ybr_flag	S	tag it `YEAR_BUILT_REGRESSION`	Flag name
 p5a_ybr_exclusions	S	Exclude flagged records from unadjusted age/renovation comparisons, M4 repeat-sales CAGR, and M5 depreciation until manually verified.	YBR exclusion scope
-p5b_trigger	S	Triggered when local recent $n < 6\text{--}10$ or when user supplies proxy gushim	Proxy trigger
+p5b_trigger	S	Mandatory when density is Sparse, recommended when Moderate, optional when Dense or when the user supplies proxy gushim	Proxy trigger follows the density tier (c3 #16)
 p5b_proxy_count	S	exports from 2–4 nearby/comparable gushim	Phase 5B proxy count 2-4
 p5b_no_mix	S	do **not** mix high-rise condo gushim with detached village homes	Category-matched proxies
 p5b_source_role	S	`source_role = "trend_proxy"` and `cluster_id = gush`	Proxy tags
-p5b_strict_separation	S	**STRICT SEPARATION RULE:** Proxy-gush records may **NEVER** enter the subject's absolute price comps (M1/M2/M5) unless the user explicitly approves them as micro-market peers.	Strict separation
+p5b_strict_separation	S	**STRICT SEPARATION RULE:** Proxy-gush records may **NEVER** enter the subject's absolute price comps (M1/M2/M5) unless the user explicitly approves them as micro-market peers **and** a settlement-level price-level check (settlement fixed effect vs. the subject settlement) shows no material level gap.	Strict separation: approval AND level check (c3 #18)
 p5b_bmn	S	Bailey-Muth-Nourse / BMN	Preferred BMN/time-dummy
 p5b_rtime_formula	S	$r_{\text{time}}(t \rightarrow T) = \exp(\gamma_T - \gamma_t) - 1$	Time-dummy to pct change
 p5b_time_trend_toggle	S	(`Local Proxy Curve` vs. `CBS District` vs. `CBS National` vs. `Zero Cooling`)	4-way Time-Trend Mode toggle
@@ -247,9 +247,9 @@ pc_half_flag	A	deal.flags.add("SHARED_LOT_HALF_UNIT")	flag
 pc_excl_year	A	"year_built == 0",	exclusion
 pc_excl_built	A	"built_area_sqm <= 5",	exclusion
 pc_excl_tiny	A	"part_sold_sum < 0.25 and not verified_condo",	exclusion
-pc_excl_incomplete	A	"not deal.is_complete_unit and deal.part_sold_sum < 0.98"	exclusion at 0.98
-pc_ybr	A	if next_deal.year_built < prev_deal.year_built:	YBR
-pc_ybr_flag	A	next_deal.flags.add("YEAR_BUILT_REGRESSION")	flag
+pc_excl_incomplete	A	"not deal.is_complete_unit and 0.25 <= deal.part_sold_sum < 0.99"	incomplete-share exclusion at 0.99 = flag threshold (c3 #2)
+pc_ybr	A	if deal.year_built and deal.year_built < max_earlier:	YBR vs max of any earlier deal (c3 #11)
+pc_ybr_flag	A	 deal.flags.add("YEAR_BUILT_REGRESSION")	flag on the later deal itself (c3 #11; was next_deal)
 pc_return	A	return valid, excluded, neighbor_audit	outputs
 db_single_file	D	Output exactly **one** self-contained `.html` file (`<slug>_dashboard.html`).	single file
 db_cdn_allowlist	D	Use CDN links only for fonts (e.g., `Heebo` for Hebrew RTL, `Inter` for English LTR), Tailwind CSS, and Chart.js.	CDN allowlist
@@ -287,7 +287,7 @@ db_provenance_badges	D	`verified_doc` / `user_observed` / `broker_verbal` / `use
 db_lotv_table_cols	D	(`w_i`, `mu_i`, `sigma_i`, `w_i * sigma_i^2`, `mu_i - mu`, `w_i * (mu_i - mu)^2`, showing `Within`, `Between`, `sigma_total`, and rejected naive independent SE side-by-side)	LoTV table columns
 db_comps_footer	D	footer mean, median, and sample SD $n-1$ **must** also update live!	comps matrix footer
 db_sync_cnew	D	`Sync C_new with Method 5`	sync checkbox
-db_excluded_reasons	D	incomplete share, `year_built == 0`, tiny fraction, `built == lot` clerical error, settlement-label bug	excluded reasons
+db_excluded_reasons	D	`INCOMPLETE_SHARE`, tiny fraction `part_sold < 0.25`, `year_built == 0` / `built_area_sqm <= 5` land-only filing (marked when kept as a land/plot reference), `LOT_AREA_EQ_BUILT_AREA` clerical error (excluded from built-area-dependent uses only), out-of-scope neighbour rows	excluded reasons = SKILL.md Phase 4 / 5A reasons (c3 #2 #3 #23)
 db_engine_updateall	D	**from raw constants inside `updateAll()`**	live engine
 db_engine_rebuild_cap	D	capped at `rebuild_ceiling.low_nis` when `cap_walk_away_at_rebuild === true`	cap
 db_engine_cool_from_macro	D	Exact period-to-latest factors (`comp_cool_factors`) must come from `macro_modes`.	cooling source
@@ -344,3 +344,21 @@ p4_cap_rows_and_sum	S	test each row's `sale_value` **and** the deal's summed `sa
 p4_half_tolerance	S	A deal counts as a `0.50` share when its grouped `part_sold` sum is within ±0.02 of 0.50 (`|part_sold_sum - 0.50| <= 0.02`)	Half-share detection tolerance (c2, #12)
 bid_rounding_endpoints	S	Round each endpoint to the nearest step (halves round up), with the step chosen once from the $\text{netMu}$ price tier	Bid rounding: nearest, per endpoint, tier from netMu (c2, #25)
 pc_cap_detector_test	A	if any(abs(v - cap) <= 1000 or abs(v - 0.5 * cap) <= 1000 for v in values):	cap detector tolerance at C and C/2 (c2, #13)
+density_one_tier	S	checked in order (Dense, then Moderate, then Sparse), so every dataset gets exactly one tier	Density tiers exclusive (c3 #16)
+density_dense_m6	S	enable Hedonic OLS (M6) only if $n \ge 25$ and collinearity passes	Dense does not imply M6 (c3 #16)
+density_proxy_dense	S	Proxy time-trend is optional.	Dense: proxy optional (c3 #16)
+density_proxy_moderate	S	Proxy time-trend is recommended.	Moderate: proxy recommended (c3 #16)
+density_proxy_sparse	S	The **Proxy-Gush Time-Trend Protocol** (Phase 5) is mandatory	Sparse: proxy mandatory (c3 #16)
+edge_one_deal	S	**One local recent deal ($n = 1$):** M1 needs $\ge 2$ deals, so deactivate M1	n=1: M1 off + Low-Sample warning (c3 #16)
+edge_zero_deals_peer_check	S	use them for absolute price only after user approval and the price-level check of the Phase 5B Strict Separation Rule (otherwise trend-only)	n=0 peers need approval + level check (c3 #18)
+p5b_trend_only	S	Otherwise use them **solely** to estimate the time slope	Unapproved / level-gap peers are trend-only (c3 #18)
+p4_incomplete_share_excluded	S	Exclude from price comps every other deal with `sum(part_sold) < 0.99` that step 5 does not resolve as one complete unit (reason `INCOMPLETE_SHARE`)	Incomplete shares excluded at 0.99 (c3 #2)
+p4_excluded_stay_in_audit	S	excluded deals stay in the audit table	Excluded deals kept in audit (c3 #2)
+p4_land_reference	S	Keep a `built_area_sqm <= 5` filing with a complete share as a **land/plot reference** when the subject is a plot/tear-down or M5 / the Economic Ceiling needs a land reference.	Land-only filings kept as land refs (c3 #3)
+p4_ybr_detect	S	**Flag `YEAR_BUILT_REGRESSION`** over all grouped deals, excluded ones included	YBR detected in Phase 4 step 7 over all deals (c3 #11)
+p4_ybr_any_earlier	S	older than the maximum `year_built` of **any** earlier transaction on the same `(gush, parcel, sub_parcel)`	YBR vs max of any earlier deal, 3-field key (c3 #11)
+p5a_ybr_verify	S	**Verify `YEAR_BUILT_REGRESSION` flags** from Phase 4 step 7	YBR verified in Phase 5A (c3 #11)
+pc_ybr_scope	A	for unit_history in group_by(grouped, key=(gush, parcel, sub_parcel)):	pseudocode YBR over all grouped deals, 3-field key (c3 #11)
+pc_land_ref	A	# land-only filing: kept as a land/plot reference when its share is complete	pseudocode land ref (c3 #3)
+pc_lot_eq_built	A	drop it from every built-area-dependent use (M1 built-area adjustments, M5 net land per sqm, M6 hedonic OLS)	pseudocode lot==built scope (c3 #23)
+db_label_not_exclusion	D	a settlement-label mismatch is reported, not an exclusion	label mismatch is not an exclusion reason (c3 #23 consistency)

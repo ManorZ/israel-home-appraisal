@@ -122,7 +122,7 @@ This blueprint defines the mandatory single-file HTML deliverable generated in P
 
 * **Repeat-Sales Pairs Table** (dates, years elapsed, prices, total %, CAGR, area change, classification badge).
 
-* **Forensic Anomalies Card & Excluded Transactions Table** (every excluded deal with reason: incomplete share, `year_built == 0`, tiny fraction, `built == lot` clerical error, settlement-label bug).
+* **Forensic Anomalies Card & Excluded Transactions Table** (every excluded deal with its SKILL.md Phase 4 / 5A reason: `INCOMPLETE_SHARE`, tiny fraction `part_sold < 0.25`, `year_built == 0` / `built_area_sqm <= 5` land-only filing (marked when kept as a land/plot reference), `LOT_AREA_EQ_BUILT_AREA` clerical error (excluded from built-area-dependent uses only), out-of-scope neighbour rows; a settlement-label mismatch is reported, not an exclusion).
 
 ## 3. Live Math Engine Rules (Bug Prevention)
 

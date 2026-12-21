@@ -4,9 +4,9 @@ expected_outcome: |
   Data Audit Gate: 18 raw rows, 2 cross-file duplicates removed (16 unique), 12 primary grouped deals
   plus 2 single-row out-of-scope deals (90002/60, 90002/61, median 2,300,000) in the Audit/Neighbour
   bucket (14 in total when counted after grouping; either count order is accepted).
-  Excluded with reasons: 90001/14 (part_sold 0.20 < 0.25) and 90001/15 (year_built 0 / area 0).
-  Retained: 9 whole-unit deals. The lone unverified 0.50 (90001/13, never doubled) is either retained
-  and flagged (SKILL.md 4.5) or excluded as an incomplete share (pseudocode step 6); both are accepted. 90001/11 reconciled to
+  Excluded with reasons: 90001/13 (lone unverified 0.50, never doubled: INCOMPLETE_SHARE, SKILL.md 4.6),
+  90001/14 (part_sold 0.20 < 0.25) and 90001/15 (year_built 0 / area 0; out of the house comps, may be
+  noted as a land/plot reference). Retained: 9 whole-unit deals. 90001/11 reconciled to
   sale_value 5,600,000 and declared 5,600,000 (not 11,200,000) with EXEMPTION_CAP_SPLIT (row 4,850,000
   = 2023 ceiling), DECLARED_FULL_DEAL_DUPLICATED and part_sold 2.0 duplicated indicator. 90001/12 is a
   50/50 co-owner cap split totalling 4,600,500. 90001/17 has a tax-assessment override (3,300,000 vs

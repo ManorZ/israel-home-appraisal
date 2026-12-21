@@ -13,8 +13,10 @@ Section map (SKILL.md):
   Phase 4.4 cap split ......... cap_split_hit, part_sold_flags
   Phase 4.5 0.50 shares ....... classify_half_shares
   Phase 4.6 exclusions/MAD .... exclusion_reasons, mad_outlier_flags
-  Phase 4.7 repeat sales ...... area_tag, repeat_sales_pairs
-  Phase 5A lot==built, YBR .... lot_eq_built, year_built_regressions
+  Phase 4.6 land refs ......... land_reference
+  Phase 4.7 repeat sales, YBR . area_tag, repeat_sales_pairs, year_built_regressions
+  Phase 5A lot==built ......... lot_eq_built, BUILT_AREA_USES
+  Section 3 / Phase 5B ........ density_tier, proxy_trend_requirement, low_sample_warning, peer_price_role
   Phase 6 M4 / weights / LoTV . m4_qualifies, m4_status, active_methods, renormalize, lotv, ci_bands
   Phase 7 CapEx / bids ........ round_step, round_nearest, buyer_bands, seller_bands, ask_comparison
 """
@@ -38,6 +40,9 @@ AREA_ABS_SQM = 25.0            # max(25 sqm, 15%)
 AREA_PCT = 0.15
 HALF_TOL = 0.02               # |part_sold_sum - 0.50| <= 0.02 is a 0.50 share
 LOT_BUILT_TOL = 2              # |built - reg_lot| <= 2
+BUILT_AREA_USES = ("M1 built-area adjustment", "M5 net land per sqm", "M6 hedonic OLS")  # lot==built excluded from
+DENSE_MIN_18M = 20             # Dense: n >= 20 in last 18 months
+MODERATE_MIN_36M = 6           # Moderate: n >= 6 in last 36 months (else Sparse)
 M4_MIN_SPAN_YRS = 5.0
 M4_MAX_STALE_MONTHS = 24
 M4_MIN_PAIRS = 2
@@ -68,23 +73,24 @@ AMBIGUITY_CHOICES = {
     "dedupe_scope": "8-field key has no source_file, so identical rows inside ONE file are merged too (literal).",
     "row_value": "SETTLED (SKILL.md 4.4): cap detector tests each row's sale_value and the grouped sale_value sum.",
     "override_tolerance": "SETTLED (SKILL.md 4.3): ASSESSMENT_OVERRIDE when |sale_value - declared| > 1 NIS.",
-    "incomplete_share": "the spec is split. SKILL.md 4.4 flags sum(part_sold) < 0.99 and 4.5 marks a lone 0.50 "
-                        "'incomplete / needs verification', and 4.6 lists no exclusion for it; the cleaning "
-                        "pseudocode (adapters_and_schema.md step 6) excludes 'not deal.is_complete_unit and "
-                        "deal.part_sold_sum < 0.98'. The oracle implements BOTH readings (INCOMPLETE_POLICIES: "
-                        "'flag_only' = SKILL.md, 'pseudocode' = step 6) and the tests pin each one; graders accept "
-                        "either (retained + flagged, or excluded with an incomplete-share reason), never doubled. "
-                        "Literal step 6 also applies to a verified condo unit (it has no condo exemption).",
+    "incomplete_share": "SETTLED (c3, SKILL.md 4.6 + pseudocode step 6): a deal with 0.25 <= sum(part_sold) < 0.99 "
+                        "that step 5 does not resolve as one complete unit (half_as_unit) is excluded from price "
+                        "comps with reason INCOMPLETE_SHARE and stays in the excluded list (audit table); a < 0.25 "
+                        "transfer keeps its single tiny-fraction reason. Never doubled.",
+    "land_reference": "SETTLED (c3, SKILL.md 4.6): a built_area_sqm <= 5 filing is out of the house comps but is a "
+                      "land/plot reference when its only exclusion reasons are the land-only ones (year_built==0, "
+                      "built_area<=5), i.e. its share is complete. Whether it is used (plot / tear-down subject, M5 / "
+                      "Economic Ceiling) is decided later and is not modelled here.",
     "part_rounding": "part_sold sums are rounded to 4 dp before thresholds.",
     "half_detection": "SETTLED (SKILL.md 4.5): a deal is a 0.50 share when |sum(part_sold) - 0.50| <= 0.02 "
                       "(inclusive; the difference is rounded to 4 dp so 0.52 / 0.48 are not lost to float error).",
     "half_repeat": "(a) = another 0.50 deal on the same (gush, parcel); 'consistent single-unit pricing' has no numeric "
                    "tolerance in SKILL.md, so it is not machine-checked.",
     "group_attrs": "grouped year_built / built_area = max over rows.",
-    "ybr_scope": "same (gush, parcel); a later deal is flagged if some earlier deal t1 has t2.year_built < t1.year_built "
-                 "(the literal pair rule over every earlier sale == below the max earlier non-zero year_built). "
-                 "Phase 5A places this check after geometry; run_phase4 applies it to all deals because M4 "
-                 "qualification (Phase 6) needs it even when no geometry is supplied.",
+    "ybr_scope": "SETTLED (c3, SKILL.md 4.7 / 5A): same (gush, parcel, sub_parcel); a later deal is flagged when its "
+                 "year_built is below the max non-zero year_built of ANY earlier deal; evaluated over all grouped "
+                 "deals, excluded ones included; detected in Phase 4 step 7, verified in Phase 5A. Still open: "
+                 "year_built == 0 is treated as unknown (never flagged, never raises the max).",
     "pairs": "all (t1 < t2) pairs per (gush, parcel, sub_parcel), as SKILL.md 4.7 'Match all repeat-sales pairs'.",
     "lot_eq_scope": "lot == built applies to single-family/duplex dwellings; geometry without a dwelling type is "
                     "treated as a Category A/B house (Phase 5A geometry is collected for A/B only).",
@@ -96,7 +102,12 @@ AMBIGUITY_CHOICES = {
                   "calendar months before valuation_date passes without a leap day (730 d = 23.98 months) and "
                   "fails with one (731 d = 24.02 months). No eval grader sits on these edges.",
     "tier": "part_sold tier = min(round(sum, 2), 1.0) (a >1.01 duplicated indicator is a whole unit).",
-    "lot_eq_built": "flag only; deal stays valid but is excluded from land / built-area regressions.",
+    "lot_eq_built": "SETTLED (c3, SKILL.md 5A): flagged deal is listed in the audit (built_area_audit) and excluded "
+                    "from every built-area-dependent use (BUILT_AREA_USES); it stays in the dataset (valid).",
+    "density": "SETTLED (c3, SKILL.md 3): tiers checked in order on clean comparable deals: Dense n18 >= 20, else "
+               "Moderate n36 >= 6, else Sparse. The comparability filter itself is the caller's.",
+    "peer_level_gap": "c3 (SKILL.md 5B): 'material' level gap has no numeric threshold in SKILL.md; the caller "
+                      "supplies the boolean (None = check not done -> trend only).",
     "mad": "raw (unscaled) MAD; MAD == 0 -> nothing flagged.",
     "rounding": "SETTLED (SKILL.md Phase 7): each endpoint rounded to the nearest multiple, halves up, step tier "
                 "chosen once from netMu. Still open: walk-away is rounded after the min() (as the "
@@ -266,15 +277,11 @@ def classify_half_shares(deals, two_dwelling_parcels=()):
 
 
 # ---- Phase 4.6 ---------------------------------------------------------------
-INCOMPLETE_POLICIES = ("flag_only", "pseudocode")
-INCOMPLETE_REASON = "incomplete share part_sold<0.98 (not a confirmed unit)"
+LAND_ONLY_REASONS = ("year_built==0", "built_area<=5")
 
 
-def exclusion_reasons(deal, verified_condo=False, incomplete_policy="flag_only"):
-    """SKILL.md 4.6 exclusions. incomplete_policy='pseudocode' adds adapters_and_schema.md
-    step 6 rule 'not deal.is_complete_unit and deal.part_sold_sum < 0.98' (see AMBIGUITY_CHOICES)."""
-    if incomplete_policy not in INCOMPLETE_POLICIES:
-        raise ValueError("incomplete_policy must be one of %r" % (INCOMPLETE_POLICIES,))
+def exclusion_reasons(deal, verified_condo=False):
+    """SKILL.md 4.6 exclusions (c3: incomplete shares excluded at the 0.99 flag threshold)."""
     reasons = []
     if deal["part_sold"] < TINY_FRACTION and not verified_condo:
         reasons.append("fractional transfer part_sold<0.25")
@@ -282,9 +289,16 @@ def exclusion_reasons(deal, verified_condo=False, incomplete_policy="flag_only")
         reasons.append("year_built==0")
     if deal["built_area_sqm"] <= MIN_BUILT_AREA:
         reasons.append("built_area<=5")
-    if incomplete_policy == "pseudocode" and deal["part_sold"] < 0.98 and deal.get("unit") != "half_as_unit":
-        reasons.append(INCOMPLETE_REASON)
+    if (TINY_FRACTION <= round(deal["part_sold"], 4) < PART_LOW and deal.get("unit") != "half_as_unit"
+            and not verified_condo):
+        reasons.append(F_INCOMPLETE)
     return reasons
+
+
+def land_reference(deal):
+    """SKILL.md 4.6 (c3): a built_area_sqm <= 5 filing whose only exclusions are land-only ones."""
+    ex = deal.get("exclusions", [])
+    return deal["built_area_sqm"] <= MIN_BUILT_AREA and all(r in LAND_ONLY_REASONS for r in ex)
 
 
 def mad_outlier_flags(values, k=MAD_K):
@@ -319,10 +333,11 @@ def geometry_entry(geo):
 
 
 def year_built_regressions(deals):
-    """Flag the later deal on the same (gush, parcel) whose year_built is older than any earlier deal."""
+    """Flag the later deal on the same (gush, parcel, sub_parcel) whose year_built is older than the
+    max year_built of any earlier deal (pass ALL grouped deals, excluded ones included)."""
     by_parcel = defaultdict(list)
     for d in deals:
-        by_parcel[(d["gush"], d["parcel"])].append(d)
+        by_parcel[(d["gush"], d["parcel"], d["sub_parcel"])].append(d)
     flagged = []
     for ds in by_parcel.values():
         ds.sort(key=lambda d: d["sale_date"])
@@ -404,9 +419,30 @@ def cooled_cagr(p1, t1, p2, r_time_t2_to_T, valuation_date):
     return (p2c / p1) ** (1.0 / years_between(t1, valuation_date)) - 1
 
 
-def density_tier(n_clean):
-    """Dense n>=20, Moderate 6-19, Sparse <6 (window choice left to the caller)."""
-    return "dense" if n_clean >= 20 else ("moderate" if n_clean >= 6 else "sparse")
+def density_tier(n_18m, n_36m):
+    """SKILL.md 3 (c3): Dense = n >= 20 clean comparable deals in the last 18 months; Moderate = not
+    Dense and n >= 6 in the last 36 months; Sparse = n < 6 in the last 36 months."""
+    if n_18m > n_36m:
+        raise ValueError("the 18-month count is a subset of the 36-month count")
+    if n_18m >= DENSE_MIN_18M:
+        return "dense"
+    return "moderate" if n_36m >= MODERATE_MIN_36M else "sparse"
+
+
+def proxy_trend_requirement(tier):
+    """SKILL.md 3 / 5B (c3): proxy time-trend mandatory when Sparse, recommended when Moderate, else optional."""
+    return {"sparse": "mandatory", "moderate": "recommended", "dense": "optional"}[tier]
+
+
+def low_sample_warning(tier, n_recent_comps):
+    """Low-Sample Confidence Warning: Sparse tier, or n = 1 (M1 needs >= 2) whatever the tier."""
+    return tier == "sparse" or n_recent_comps < 2
+
+
+def peer_price_role(user_approved, level_gap_material):
+    """SKILL.md 5B Strict Separation (c3): neighbour / proxy deals give absolute price only after user
+    approval as micro-market peers AND a settlement price-level check with no material gap."""
+    return "price_peer" if user_approved and level_gap_material is False else "trend_only"
 
 
 def active_methods(*, has_prior_sale, n_recent_comps, cohort_ok=False, cbs_available=False,
@@ -503,10 +539,8 @@ def ask_comparison(ask, mu, sigma_total, capex):
 
 # ---- orchestration -----------------------------------------------------------
 def run_phase4(rows, *, scope, caps, valuation_date, expected_label, geometry=None,
-               two_dwelling_parcels=(), verified_condo_keys=(), recent_since=None,
-               incomplete_policy="flag_only"):
-    """Run SKILL.md Phase 4 (+ Phase 5A sanity checks when geometry is given).
-    incomplete_policy: see INCOMPLETE_POLICIES / AMBIGUITY_CHOICES['incomplete_share']."""
+               two_dwelling_parcels=(), verified_condo_keys=(), recent_since=None):
+    """Run SKILL.md Phase 4 (+ Phase 5A sanity checks when geometry is given)."""
     raw_n = len(rows)
     unique, removed = dedup_rows(rows)
     primary_rows, audit_rows = apply_scope(unique, scope)
@@ -515,9 +549,9 @@ def run_phase4(rows, *, scope, caps, valuation_date, expected_label, geometry=No
     audit_deals = group_deals(audit_rows, caps) if audit_rows else []
     classify_half_shares(deals, two_dwelling_parcels)
     for d in deals:
-        d["exclusions"] = exclusion_reasons(d, verified_condo=d["key"] in set(verified_condo_keys),
-                                            incomplete_policy=incomplete_policy)
+        d["exclusions"] = exclusion_reasons(d, verified_condo=d["key"] in set(verified_condo_keys))
         d["valid"] = not d["exclusions"]
+        d["land_reference"] = land_reference(d)
     year_built_regressions(deals)
     if geometry:
         for d in deals:
@@ -528,6 +562,7 @@ def run_phase4(rows, *, scope, caps, valuation_date, expected_label, geometry=No
             if dwelling in LOT_EQ_DWELLINGS and lot_eq_built(d["built_area_sqm"], lot):
                 d["flags"].append(F_LOT_EQ_BUILT)
                 d["exclude_from_land_regression"] = True
+                d["excluded_uses"] = list(BUILT_AREA_USES)
     pairs = repeat_sales_pairs(deals)
     valid = [d for d in deals if d["valid"]]
     recent = [d for d in valid if d["unit"] == "whole"
@@ -545,6 +580,8 @@ def run_phase4(rows, *, scope, caps, valuation_date, expected_label, geometry=No
         "deals": deals,
         "valid": valid,
         "excluded": [d for d in deals if not d["valid"]],
+        "land_refs": [d for d in deals if d["land_reference"]],
+        "built_area_audit": [d for d in deals if "excluded_uses" in d],
         "recent_whole": recent,
         "pairs": pairs,
         "m4": m4_status(pairs, valuation_date),

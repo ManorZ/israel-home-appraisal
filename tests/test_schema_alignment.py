@@ -199,5 +199,65 @@ class Phase4WordingIsPrecise(unittest.TestCase):
         self.assertEqual(F.seller_bands(2_900_000)["listing_anchor"][1], 3_125_000)
 
 
+class ForensicResolutionsC3(unittest.TestCase):
+    """c3: one reading for the Phase 4 / 5 contradictions (inconsistencies #2 incomplete-share
+    exclusion, #3 land-only filings, #11 YEAR_BUILT_REGRESSION scope, #16 density tiers,
+    #18 peer approval, #23 lot == built), cross-checked against the oracle."""
+    longMessage = False
+
+    def test_incomplete_share_threshold_is_0_99_everywhere(self):
+        p4, pc = _skill_phase4(), _pseudocode()
+        self.assertIn("`sum(part_sold) < 0.99` that step 5 does not resolve as one complete unit", p4,
+                      "SKILL.md 4.6 must exclude unresolved incomplete shares (inconsistency #2)")
+        self.assertNotIn("part_sold_sum < 0.98", pc, "pseudocode still excludes at 0.98 (inconsistency #2)")
+        m = re.search(r"not deal\.is_complete_unit and 0\.25 <= deal\.part_sold_sum < ([0-9.]+)", pc)
+        self.assertIsNotNone(m)
+        self.assertEqual(float(m.group(1)), F.PART_LOW)
+        self.assertEqual(F.exclusion_reasons({"part_sold": 0.985, "year_built": 2000, "built_area_sqm": 150,
+                                              "unit": "partial"}), [F.F_INCOMPLETE])
+
+    def test_land_only_filings_are_land_references(self):
+        self.assertIn("**land/plot reference**", _skill_phase4(), "inconsistency #3")
+        self.assertIn("land/plot reference", _pseudocode())
+        d = {"part_sold": 1.0, "year_built": 0, "built_area_sqm": 0, "unit": "whole"}
+        d["exclusions"] = F.exclusion_reasons(d)
+        self.assertTrue(F.land_reference(d))
+
+    def test_ybr_scope_is_any_earlier_deal_on_the_unit_over_all_deals(self):
+        pc = _pseudocode()
+        self.assertNotIn("consecutive_pairs_by_date", pc, "pseudocode YBR misses non-adjacent earlier deals (#11)")
+        self.assertNotIn("group_by_parcel(valid)", pc, "pseudocode YBR skips excluded deals (#11)")
+        p4 = _skill_phase4()
+        self.assertIn("`YEAR_BUILT_REGRESSION`", p4, "YBR must be detected in Phase 4 step 7 (#11)")
+        p5 = _section(read_skill_file(S), "### Phase 5", "### Phase 6")
+        self.assertNotIn("**Flag `YEAR_BUILT_REGRESSION`:**", p5, "Phase 5A verifies, Phase 4 detects (#11)")
+
+    def test_density_tiers_have_one_window_set(self):
+        text = read_skill_file(S)
+        self.assertNotIn("24–36 months", text, "Moderate window overlaps Dense/Sparse windows (#16)")
+        self.assertNotIn("6\\text{--}10", text, "Phase 5B trigger overlaps Moderate (#16)")
+        self.assertNotIn("enable Hedonic OLS (M6) if collinearity passes", text, "Dense does not imply M6 (#16)")
+        self.assertEqual(F.density_tier(19, 19), "moderate")
+        self.assertEqual(F.density_tier(5, 5), "sparse")
+
+    def test_peer_price_use_needs_approval_and_level_check(self):
+        text = read_skill_file(S)
+        edge = next(l for l in text.splitlines() if "Zero local recent deals" in l)
+        self.assertIn("price-level check", edge, "n = 0 edge case must use the approval + level check (#18)")
+        self.assertEqual(F.peer_price_role(True, False), "price_peer")
+        self.assertEqual(F.peer_price_role(True, True), "trend_only")
+
+    def test_lot_eq_built_scope_and_blueprint_reasons(self):
+        line = next(l for l in read_skill_file(S).splitlines() if "Lot-Area == Built-Area" in l)
+        for use in ("M1", "M5", "M6", "`LOT_AREA_EQ_BUILT_AREA`"):
+            self.assertIn(use, line, "lot == built rule omits %s (#23)" % use)
+        self.assertIn("LOT_AREA_EQ_BUILT_AREA", _pseudocode(), "pseudocode omits lot == built (#23)")
+        db = next(l for l in read_skill_file(D).splitlines() if "Excluded Transactions Table" in l)
+        for reason in ("`INCOMPLETE_SHARE`", "`LOT_AREA_EQ_BUILT_AREA`", "land/plot reference"):
+            self.assertIn(reason, db, "blueprint excluded reasons omit %s (#23)" % reason)
+        self.assertNotIn("settlement-label bug", db, "a label mismatch is audited, not excluded (SKILL.md 4.2)")
+        self.assertEqual(F.BUILT_AREA_USES, ("M1 built-area adjustment", "M5 net land per sqm", "M6 hedonic OLS"))
+
+
 if __name__ == "__main__":
     unittest.main()

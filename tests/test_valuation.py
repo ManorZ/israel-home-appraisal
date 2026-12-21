@@ -73,8 +73,42 @@ class MethodActivation(unittest.TestCase):
         self.assertIn("M7", F.active_methods(n_recent_comps=2, rent_comps=True, **base))
 
     def test_density_tiers(self):
-        self.assertEqual([F.density_tier(n) for n in (0, 5, 6, 19, 20)],
-                         ["sparse", "sparse", "moderate", "moderate", "dense"])
+        # c3 (#16): one rule. Dense = n >= 20 in the last 18 months; Moderate = not Dense and
+        # n >= 6 in the last 36 months; Sparse = n < 6 in the last 36 months. No gaps or overlaps.
+        cases = [((0, 0), "sparse"), ((5, 5), "sparse"), ((1, 5), "sparse"), ((6, 6), "moderate"),
+                 ((0, 6), "moderate"), ((19, 40), "moderate"), ((20, 20), "dense"), ((20, 25), "dense")]
+        for (n18, n36), tier in cases:
+            with self.subTest(n18=n18, n36=n36):
+                self.assertEqual(F.density_tier(n18, n36), tier)
+        with self.assertRaises(ValueError):
+            F.density_tier(7, 6)  # the 18-month count is a subset of the 36-month count
+
+    def test_proxy_trend_by_density(self):
+        # c3 (#16): proxy time-trend mandatory when Sparse, recommended when Moderate, optional when Dense.
+        self.assertEqual({t: F.proxy_trend_requirement(t) for t in ("sparse", "moderate", "dense")},
+                         {"sparse": "mandatory", "moderate": "recommended", "dense": "optional"})
+
+    def test_dense_does_not_imply_m6_and_n1_turns_m1_off(self):
+        # c3 (#16): M6 still needs n >= 25; n = 1 -> M1 off plus a Low-Sample warning.
+        base = dict(has_prior_sale=True, cbs_available=True, category="A", verified_lot=True)
+        self.assertEqual(F.density_tier(20, 20), "dense")
+        self.assertNotIn("M6", F.active_methods(n_recent_comps=20, n_clean=20, max_vif=2, max_abs_r=0.3, **base))
+        self.assertNotIn("M1", F.active_methods(n_recent_comps=1, **base))
+        self.assertTrue(F.low_sample_warning(F.density_tier(1, 1), n_recent_comps=1))
+        self.assertTrue(F.low_sample_warning("moderate", n_recent_comps=1))
+        self.assertFalse(F.low_sample_warning("moderate", n_recent_comps=6))
+
+
+class PeerPriceUse(unittest.TestCase):
+    """c3 (#18): neighbour / proxy gushim give absolute price only after user approval as
+    micro-market peers AND a settlement price-level check with no material gap; else trend only."""
+
+    def test_matrix(self):
+        for approved, gap, role in [(False, False, "trend_only"), (False, True, "trend_only"),
+                                    (True, True, "trend_only"), (True, None, "trend_only"),
+                                    (True, False, "price_peer")]:
+            with self.subTest(approved=approved, gap=gap):
+                self.assertEqual(F.peer_price_role(approved, gap), role)
 
 
 class LawOfTotalVariance(unittest.TestCase):

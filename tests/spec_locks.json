@@ -21,13 +21,13 @@
     "   - **Anti-double-counting guard for `תמורה מוצהרת` (`declared_consideration`):** On split-cap filings, one row occasionally records the *full* deal consideration instead of just that row's share. Before summing `declared_consideration`, check whether `count(rows) > 1` **and** (`max(row.declared_consideration) >= 0.98 * sum(row.sale_value)` **or** `sum(row.declared_consideration) > 1.05 * sum(row.sale_value)`). If triggered, **do not sum** `declared_consideration` — take the single deduplicated deal consideration (`max(row.declared_consideration)`) and flag `DECLARED_FULL_DEAL_DUPLICATED`. Otherwise, sum `declared_consideration` across rows normally.",
     "   - **Never** naively multiply a `0.50` sale by 2!",
     "- Ask for (or ingest) exports from 2–4 nearby/comparable gushim (strictly matching property category — do **not** mix high-rise condo gushim with detached village homes).",
-    "- **STRICT SEPARATION RULE:** Proxy-gush records may **NEVER** enter the subject's absolute price comps (M1/M2/M5) unless the user explicitly approves them as micro-market peers. Use them **solely** to estimate the time slope ($r_{\\text{time}}$):",
+    "- **STRICT SEPARATION RULE:** Proxy-gush records may **NEVER** enter the subject's absolute price comps (M1/M2/M5) unless the user explicitly approves them as micro-market peers **and** a settlement-level price-level check (settlement fixed effect vs. the subject settlement) shows no material level gap. Otherwise use them **solely** to estimate the time slope ($r_{\\text{time}}$):",
     "- **Exact period-to-latest time adjustment (M1 & M2):** Compute $r_{\\text{time},j}(t_j \\rightarrow t_T) = \\frac{\\text{Index}(t_T)}{\\text{Index}(t_j)} - 1$ directly from the matching CBS **district** monthly/bi-monthly series (or the Proxy-Gush curve when active). **Never** apply a flat haircut across heterogeneous months in the same calendar year (e.g., an early-year sale vs. a late-year peak). If only summary/annual district figures are available in a draft run, label interpolated factors explicitly as `Provisional (Interpolated)` and replace with exact series CSV values before finalizing.",
     "  Because methods share underlying market records, **never** report naive independent standard error ($\\sqrt{\\sum w_i^2 \\sigma_i^2}$) as the confidence interval. Compute:",
     "1. **Immediate Buyer CapEx (`CapEx`):** Enumerate every known post-closing repair/completion item with realistic Israeli market ranges (itemized, checkbox-toggleable, **never** conflated with seller renovation credit or unpermitted-work legal risk).",
     "2. **Offer Discipline Bands** (canonical percentage formula anchored strictly on $\\text{netMu} = \\mu - \\text{CapEx}$ — never on the upper CI bound, and **never** using hardcoded fixed-NIS offsets across different price tiers):",
     "   - **Provenance sensitivity rule:** When renovation credits rely solely on `broker_verbal` claims without invoices/permits, report the unverified downside case (e.g., `-25%` haircut or `R = 0`) and condition closing on inspection/documentation. Never discount legal/permit risk based on verbal broker assurances—protect via `AS-IS` exclusion and escrow holdback.",
-    "- **Zero local recent deals ($n = 0$):** Require user to provide adjacent peer gushim before outputting any market price; never fabricate comps."
+    "- **Zero local recent deals ($n = 0$):** Require user to provide adjacent peer gushim before outputting any market price; use them for absolute price only after user approval and the price-level check of the Phase 5B Strict Separation Rule (otherwise trend-only); never fabricate comps."
    ]
   },
   {
@@ -50,7 +50,7 @@
     "  - **Date window:** Recommend last **10–15 years** (or full available range) to capture repeat-sales pairs and the subject's prior sale.",
     "7. **Build Subject History & Repeat-Sales Pairs:**",
     "   - Match all repeat-sales pairs `(t1, t2)` on the same `(gush, parcel, sub_parcel)` (matching `part_sold` tier). Tag each pair as **Similar Built Area** ($|\\Delta \\text{area}| \\le \\max(25\\text{ sqm}, 15\\%)$) or **Major Expansion** (excluded from pure time-trend CAGR!).",
-    "  - **Flag `YEAR_BUILT_REGRESSION`:** Whenever a later transaction on the same parcel reports an *older* `year_built` than an earlier transaction (`t2.year_built < t1.year_built`, regardless of whether built area changed), tag it `YEAR_BUILT_REGRESSION` (typically a reset to original construction year or registry override during expansion/re-filing). Exclude flagged records from unadjusted age/renovation comparisons, M4 repeat-sales CAGR, and M5 depreciation until manually verified.",
+    "  - **Verify `YEAR_BUILT_REGRESSION` flags** from Phase 4 step 7 against geometry and area history (typically a reset to original construction year or registry override during expansion/re-filing). Exclude flagged records from unadjusted age/renovation comparisons, M4 repeat-sales CAGR, and M5 depreciation until manually verified.",
     "| **M4. Repeat-Sales Anchor (CAGR / BMN)** | $\\ge 2$ qualifying long-span pairs (`span >= 5.0 yrs`, `t2 <= 24 mo`, similar built area, no `YEAR_BUILT_REGRESSION`) | $P_0 \\times (1 + \\overline{\\text{CAGR}}_{\\text{cooled}})^{\\Delta t} + \\Delta R_{\\text{partial}}$ (cool $P_2$ to $t_T$; exclude major expansions & discount $\\Delta R$ to avoid double-counting maintenance) | **10–15%** (0% if $<2$ qualifying pairs or no prior sale) |",
     "- **M4 Long-Span Qualification & Cooling Rules:** A repeat-sales pair qualifies as an M4 anchor **only** if it shares `(gush, parcel, sub_parcel)` and matching `part_sold` tier, satisfies $|\\Delta \\text{area}| \\le \\max(25\\text{ sqm}, 15\\%)$, carries no `YEAR_BUILT_REGRESSION` flag, spans at least **5.0 years** ($t_2 - t_1 \\ge 5.0$), and has its end sale $t_2$ within **24 months** of `valuation_date`. Time-cool each pair's end price from $t_2$ to $t_T$ ($P_2^{\\text{cooled}} = P_2 \\cdot [1 + r_{\\text{time}}(t_2 \\rightarrow t_T)]$) and compute $\\text{CAGR}_{\\text{cooled}} = (P_2^{\\text{cooled}} / P_1)^{1/(t_T - t_1)} - 1$. If fewer than **2** pairs qualify, **deactivate M4 (`0%`)**, re-normalize remaining active weights, and show any single surviving pair strictly as a non-weighted sensitivity reference.",
     "- **Renovation residual ($\\Delta R$):** Compute strictly as a **depreciated remaining value** — *not* raw contractor invoice cost. If the renovation occurred $a_R$ years ago, apply physical/functional decay (e.g., expose as an explicit live slider in the dashboard from $0$ to full upper estimate). Maintain proportional transparency across methods (and lower weight in M4 to avoid double-counting normal upkeep embedded in repeat-sales CAGR).",
@@ -327,13 +327,15 @@
     "   - A deal counts as a `0.50` share when its grouped `part_sold` sum is within ±0.02 of 0.50 (`|part_sold_sum - 0.50| <= 0.02`), so rounded portal fractions are not missed.",
     "   - **Never** naively multiply a `0.50` sale by 2!",
     "   - Check: (a) Are there two historical transactions at `0.50` on the same parcel showing consistent single-unit pricing? (b) Does the orthophoto show two dwellings on an undivided parcel (`מושע`)? If yes, classify `0.50` as **one complete residential unit**. Otherwise, mark as **incomplete / needs verification**.",
-    "6. **Filter invalid / non-market records (log every exclusion with reason):**",
+    "6. **Filter invalid / non-market records (log every exclusion with reason; excluded deals stay in the audit table):**",
     "   - Exclude tiny fractional transfers (`part_sold < 0.25`, unless verified condo unit) — e.g., intra-family buyouts or inheritance adjustments.",
-    "   - Exclude `year_built == 0` or `built_area_sqm <= 5` sqm (typically land/rights-only filings).",
+    "   - Exclude from price comps every other deal with `sum(part_sold) < 0.99` that step 5 does not resolve as one complete unit (reason `INCOMPLETE_SHARE`): its price covers only part of a unit.",
+    "   - Exclude `year_built == 0` or `built_area_sqm <= 5` sqm from house comps (typically land/rights-only filings). Keep a `built_area_sqm <= 5` filing with a complete share as a **land/plot reference** when the subject is a plot/tear-down or M5 / the Economic Ceiling needs a land reference.",
     "   - Flag `non-arm's-length` / extreme statistical outliers (verify context before removing; e.g., check if price falls $>3$ MADs from cohort median).",
     "7. **Build Subject History & Repeat-Sales Pairs:**",
     "   - Extract the subject's own prior sale(s) if present in the cleaned data.",
     "   - Match all repeat-sales pairs `(t1, t2)` on the same `(gush, parcel, sub_parcel)` (matching `part_sold` tier). Tag each pair as **Similar Built Area** ($|\\Delta \\text{area}| \\le \\max(25\\text{ sqm}, 15\\%)$) or **Major Expansion** (excluded from pure time-trend CAGR!).",
+    "   - **Flag `YEAR_BUILT_REGRESSION`** over all grouped deals, excluded ones included: when a transaction's `year_built` is older than the maximum `year_built` of **any** earlier transaction on the same `(gush, parcel, sub_parcel)` (for some earlier `t1`: `t2.year_built < t1.year_built`, regardless of whether built area changed; `year_built == 0` is unknown and skipped), tag it `YEAR_BUILT_REGRESSION`. Pair qualification needs the flag before geometry arrives; Phase 5A verifies it.",
     "8. **Report a concise Data Audit Gate** to the user: raw rows $\\rightarrow$ cleaned full/unit deals, count of recent comps, excluded rows & reasons, cap-split anomalies resolved, and unresolved flags requiring verification."
    ]
   },
@@ -350,14 +352,14 @@
     "- Select the recent comparable pool (e.g., last 2–5 years depending on density, plus the subject if not already captured).",
     "- For **Category A/B**, prompt the user `[PAUSE]` (if no GovMap API/MCP is active) with a numbered table of exact `גוש X חלקה Y` queries to copy-paste back `שטח רשום (מ\"ר)` and visual dwelling count (`בודד` / `דו` / unequal split measured via GovMap measure tool + notable features such as pool, corner, open view, post-sale construction).",
     "- **Mandatory Post-Geometry Sanity Check:**",
-    "  - Flag **Lot-Area == Built-Area errors** (`|built_area_sqm - registered_lot_sqm| <= 2`) on single-family/duplex homes (common Tax Authority clerical error). Exclude those from net-land-per-sqm and built-area regressions!",
+    "  - Flag **Lot-Area == Built-Area errors** (`|built_area_sqm - registered_lot_sqm| <= 2`) on single-family/duplex homes (common Tax Authority clerical error). Exclude those from every built-area-dependent use (M1 built-area adjustments, M5 net-land-per-sqm, M6 / built-area regressions) and list them in the excluded-deals audit as `LOT_AREA_EQ_BUILT_AREA`.",
     "  - Flag suspicious `built_area_sqm` jumps relative to dwelling type or implausible $\\text{NIS/m}^2$ lot values (e.g., undivided `0.50 + 0.50` duplex plot vs. half-plot).",
     "  - Verify `year_built` against historical repeat-sales area jumps (e.g., original build year retained after a tear-down/major extension).",
-    "  - **Flag `YEAR_BUILT_REGRESSION`:** Whenever a later transaction on the same parcel reports an *older* `year_built` than an earlier transaction (`t2.year_built < t1.year_built`, regardless of whether built area changed), tag it `YEAR_BUILT_REGRESSION` (typically a reset to original construction year or registry override during expansion/re-filing). Exclude flagged records from unadjusted age/renovation comparisons, M4 repeat-sales CAGR, and M5 depreciation until manually verified.",
-    "**Part B — Proxy-Gush Time-Trend Protocol (Triggered when local recent $n < 6\\text{--}10$ or when user supplies proxy gushim):**",
+    "  - **Verify `YEAR_BUILT_REGRESSION` flags** from Phase 4 step 7 against geometry and area history (typically a reset to original construction year or registry override during expansion/re-filing). Exclude flagged records from unadjusted age/renovation comparisons, M4 repeat-sales CAGR, and M5 depreciation until manually verified.",
+    "**Part B — Proxy-Gush Time-Trend Protocol (Mandatory when density is Sparse, recommended when Moderate, optional when Dense or when the user supplies proxy gushim):**",
     "- Ask for (or ingest) exports from 2–4 nearby/comparable gushim (strictly matching property category — do **not** mix high-rise condo gushim with detached village homes).",
     "- Run Phase 4 cleaning independently on each proxy gush, tagging `source_role = \"trend_proxy\"` and `cluster_id = gush`.",
-    "- **STRICT SEPARATION RULE:** Proxy-gush records may **NEVER** enter the subject's absolute price comps (M1/M2/M5) unless the user explicitly approves them as micro-market peers. Use them **solely** to estimate the time slope ($r_{\\text{time}}$):",
+    "- **STRICT SEPARATION RULE:** Proxy-gush records may **NEVER** enter the subject's absolute price comps (M1/M2/M5) unless the user explicitly approves them as micro-market peers **and** a settlement-level price-level check (settlement fixed effect vs. the subject settlement) shows no material level gap. Otherwise use them **solely** to estimate the time slope ($r_{\\text{time}}$):",
     "  1. **Preferred — Pooled Log Repeat-Sales (Bailey-Muth-Nourse / BMN) or Time-Dummy Hedonic:** Fit semi-annual or annual log-price time fixed effects across all same-size pairs / deals with gush fixed effects ($\\alpha_g$) controlling for town-level price differences:",
     "     $$\\ln(P_{i,t}) = \\alpha_{g(i)} + \\beta_1 \\ln(\\text{area}_i) + \\beta_2 \\text{age}_{i,t} + \\sum_{k} \\gamma_k D_{t,k} + \\varepsilon_{i,t}$$",
     "     Extract the percentage change from each comp's sale period to the latest period: $r_{\\text{time}}(t \\rightarrow T) = \\exp(\\gamma_T - \\gamma_t) - 1$.",
@@ -438,7 +440,8 @@
     "- **No asking price provided:** Hide/neutralize asking-price KPI card & Forest Plot markers; anchor bid strategy purely on $\\mu - \\text{CapEx}$.",
     "- **No prior sale found for subject:** Automatically deactivate M2, M3, and M4; re-normalize weights across M1, M5 (if Category A/B), M6 (if dense), and/or M7 (if rental data exists). Inform the user explicitly.",
     "- **No renovations reported:** Set `renovation_model.default_value = 0` (slider stays available for What-If exploration).",
-    "- **Zero local recent deals ($n = 0$):** Require user to provide adjacent peer gushim before outputting any market price; never fabricate comps.",
+    "- **Zero local recent deals ($n = 0$):** Require user to provide adjacent peer gushim before outputting any market price; use them for absolute price only after user approval and the price-level check of the Phase 5B Strict Separation Rule (otherwise trend-only); never fabricate comps.",
+    "- **One local recent deal ($n = 1$):** M1 needs $\\ge 2$ deals, so deactivate M1, show the deal as a non-weighted reference, and emit the Low-Sample Confidence Warning.",
     "- **High collinearity in dataset:** Disable M6 (OLS), explain the correlation quantitatively, and keep M1 + M2/M3/M4/M5.",
     "- **Multiple property units in one filing (`חלקה` split into apartments):** Treat by `sub_parcel` and verify condo registry area vs. Tax Authority reported sqm."
    ]
@@ -489,19 +492,24 @@
     "        if has_consistent_repeat_half_sales(deal) or orthophoto_confirms_two_units(deal):",
     "            deal.is_complete_unit = True",
     "            deal.flags.add(\"SHARED_LOT_HALF_UNIT\")",
-    "    # 6. Exclude non-comparable / incomplete filings (log every exclusion!)",
+    "    # 6. Exclude non-comparable / incomplete filings from price comps (log every exclusion; excluded stays in the audit table)",
     "    valid, excluded = partition(grouped, rules=[",
     "        \"year_built == 0\",",
-    "        \"built_area_sqm <= 5\",",
+    "        \"built_area_sqm <= 5\",   # land-only filing: kept as a land/plot reference when its share is complete",
     "        \"part_sold_sum < 0.25 and not verified_condo\",",
-    "        \"not deal.is_complete_unit and deal.part_sold_sum < 0.98\"",
+    "        \"not deal.is_complete_unit and 0.25 <= deal.part_sold_sum < 0.99\"   # reason INCOMPLETE_SHARE",
     "    ])",
-    "    # 7. Chronological year_built regression check across repeat sales",
-    "    for parcel_history in group_by_parcel(valid):",
-    "        for prev_deal, next_deal in consecutive_pairs_by_date(parcel_history):",
-    "            if next_deal.year_built < prev_deal.year_built:",
-    "                next_deal.flags.add(\"YEAR_BUILT_REGRESSION\")",
+    "    # 7. Year-built regression vs the max year_built of ANY earlier deal, over ALL grouped deals (excluded too)",
+    "    for unit_history in group_by(grouped, key=(gush, parcel, sub_parcel)):",
+    "        max_earlier = 0",
+    "        for deal in sorted_by_date(unit_history):",
+    "            if deal.year_built and deal.year_built < max_earlier:",
+    "                deal.flags.add(\"YEAR_BUILT_REGRESSION\")",
     "                # Exclude from M4 anchor qualification and M5 depreciation until verified",
+    "            max_earlier = max(max_earlier, deal.year_built)",
+    "    # Phase 5A (after geometry): |built_area_sqm - registered_lot_sqm| <= 2 on a single-family/duplex home ->",
+    "    # flag \"LOT_AREA_EQ_BUILT_AREA\", list it in the excluded-deals audit, and",
+    "    # drop it from every built-area-dependent use (M1 built-area adjustments, M5 net land per sqm, M6 hedonic OLS).",
     "    return valid, excluded, neighbor_audit",
     "```"
    ]
@@ -611,10 +619,10 @@
     "| **Must collect extra attributes** | Corner lot, view/open land, pool, accessory units, unutilized building rights | Shared walls, `מושע` vs. condo registration (`תת-חלקה`), private garden area | Floor/total floors, elevator, registered parking spots, storage (`מחסן`), balcony/roof/garden sqm, `ממ\"ד`, exposure, building age, renewal stage |",
     "| **Key data trap to watch** | `built_area_sqm == registered_lot_sqm` entry errors; exemption-cap splits across `מהות` | `part_sold = 0.50` representing 100% of one duplex unit! | Unregistered renovations; balcony/garden counted inconsistently in Tax Authority area; `תת-חלקה` mismatch |",
     "| **Method M5 (Residual Land / Cost)** | Active (primary floor or main model for tear-downs/plots) | Active as secondary floor only if land split is reliable | **Disabled** (replace with Gross-Yield Check M7 if rent data exists) |",
-    "Also classify **data density** after cleaning (Phase 4):",
-    "- **Dense** ($n \\ge 20$ comparable clean deals in last 18 months): Tighten recency window to 6–18 months; enable Hedonic OLS (M6) if collinearity passes; prioritize Direct Comps (M1).",
-    "- **Moderate** ($n = 6\\text{--}19$ clean deals in last 24–36 months): Use 24–48 month window with explicit time adjustments; combine M1 with available anchoring/index/cost methods.",
-    "- **Sparse** ($n < 6$ clean deals in last 36 months): Trigger the **Proxy-Gush Time-Trend Protocol** (Phase 5) strictly for estimating regional slope; widen uncertainty bands; emit an explicit Low-Sample Confidence Warning.",
+    "Also classify **data density** after cleaning (Phase 4). Tiers are checked in order (Dense, then Moderate, then Sparse), so every dataset gets exactly one tier:",
+    "- **Dense** ($n \\ge 20$ comparable clean deals in last 18 months): Tighten recency window to 6–18 months; enable Hedonic OLS (M6) only if $n \\ge 25$ and collinearity passes; prioritize Direct Comps (M1). Proxy time-trend is optional.",
+    "- **Moderate** (not Dense, and $n \\ge 6$ clean deals in last 36 months): Use 24–48 month window with explicit time adjustments; combine M1 with available anchoring/index/cost methods. Proxy time-trend is recommended.",
+    "- **Sparse** ($n < 6$ clean deals in last 36 months): The **Proxy-Gush Time-Trend Protocol** (Phase 5) is mandatory, strictly for estimating regional slope; widen uncertainty bands; emit an explicit Low-Sample Confidence Warning.",
     "---"
    ]
   },
@@ -1003,7 +1011,7 @@
     "  * Live **Net Residual Land Scatter Chart** (Category A/B) updated on every `C_new` slide.",
     "* **Period Summary Table**, **Sub-Area / Neighbor Audit Table** (highlighting excluded neighboring settlements for contrast), and **Full Annual Summary Table** (showing $n$, median, mean, min–max, SD, median/sqm).",
     "* **Repeat-Sales Pairs Table** (dates, years elapsed, prices, total %, CAGR, area change, classification badge).",
-    "* **Forensic Anomalies Card & Excluded Transactions Table** (every excluded deal with reason: incomplete share, `year_built == 0`, tiny fraction, `built == lot` clerical error, settlement-label bug)."
+    "* **Forensic Anomalies Card & Excluded Transactions Table** (every excluded deal with its SKILL.md Phase 4 / 5A reason: `INCOMPLETE_SHARE`, tiny fraction `part_sold < 0.25`, `year_built == 0` / `built_area_sqm <= 5` land-only filing (marked when kept as a land/plot reference), `LOT_AREA_EQ_BUILT_AREA` clerical error (excluded from built-area-dependent uses only), out-of-scope neighbour rows; a settlement-label mismatch is reported, not an exclusion)."
    ]
   }
  ]
