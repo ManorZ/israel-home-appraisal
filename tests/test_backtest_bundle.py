@@ -147,6 +147,8 @@ class BundleTests(unittest.TestCase):
         self.assertIn('"target_id": "mA-90101-60-2026-09-01"', p0)
         self.assertNotIn("{ESTIMATE_EXAMPLE}", p0)
         self.assertNotIn("{TOOLS_RULES}", p0)
+        self.assertIn("Do not use the Skill tool; read the skill only from the path given above "
+                      "(or not at all if none is given).", p0)
 
 
 if __name__ == "__main__":

@@ -172,7 +172,7 @@ def cmd_run(a):
     if a.runner != "claude-cli":
         raise SystemExit("only --runner claude-cli is supported here; for the in-session "
                          "runner pass workflow_args.json to backtest/workflow.js")
-    run_cli.run_manifest(a.manifest, a.parallel, a.timeout)
+    run_cli.run_manifest(a.manifest, a.parallel, a.timeout, allowed=a.allow_tool)
     return 0
 
 
@@ -278,6 +278,8 @@ def main(argv=None):
     s.add_argument("--runner", default="claude-cli")
     s.add_argument("--parallel", type=int, default=3)
     s.add_argument("--timeout", type=int, default=1800)
+    s.add_argument("--allow-tool", action="append", metavar="TOOL",
+                   help="replaces the default --allowedTools list; repeat per tool")
     s.set_defaults(fn=cmd_run)
     s = sub.add_parser("score")
     s.add_argument("--run-root", required=True)

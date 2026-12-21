@@ -329,6 +329,116 @@ class RunnerTests(Base):
             self.assertEqual(argv[1], "-p")
             self.assertIn("WebFetch(domain:nadlan.gov.il)", argv)
             self.assertEqual(argv.count("--add-dir"), 2)
+            i = argv.index("--add-dir")
+            self.assertEqual(argv[i + 1], r["bundle_dir"])
+            self.assertEqual(argv[i + 3], r["skill_dir"])
+            self.check_permissions(argv, run_cli.DEFAULT_ALLOWED)
+
+    def check_permissions(self, argv, allowed):
+        i = argv.index("--permission-mode")
+        self.assertEqual(argv[i + 1], "acceptEdits")
+        a = argv.index("--allowedTools")
+        d = argv.index("--disallowedTools")
+        self.assertEqual(argv[a + 1:a + 1 + len(allowed)], list(allowed))
+        self.assertTrue(argv[a + 1 + len(allowed)].startswith("--"))
+        self.assertIn("Skill", argv[d + 1:argv.index("--add-dir")])
+        joined = " ".join(argv[:2] + argv[3:])
+        self.assertNotIn("bypassPermissions", joined)
+        self.assertNotIn("dangerously", joined)
+
+    def fake_argv_binary(self):
+        fake = os.path.join(self.tmp.name, "fakeargv.py")
+        with open(fake, "w") as fh:
+            fh.write("#!%s\nimport sys, json\njson.dump(sys.argv, open('argv.json', 'w'))\n"
+                     % sys.executable)
+        os.chmod(fake, 0o755)
+        os.environ["BACKTEST_CLAUDE_BIN"] = fake
+        self.addCleanup(os.environ.pop, "BACKTEST_CLAUDE_BIN", None)
+
+    def test_allow_tool_override_and_no_bypass_in_source(self):
+        self.prepare("--yes", "--configs", "without_skill")
+        self.fake_argv_binary()
+        rc, _ = cli("run", "--manifest", os.path.join(self.out, "manifest.json"),
+                    "--allow-tool", "Read", "--allow-tool", "Bash(python3:*)")
+        self.assertEqual(rc, 0)
+        for r in self.manifest()["runs"]:
+            with open(os.path.join(r["run_dir"], "argv.json")) as fh:
+                argv = json.load(fh)
+            self.check_permissions(argv, ["Read", "Bash(python3:*)"])
+            self.assertEqual(argv.count("--add-dir"), 1)
+        for name in ("run_cli.py", "__main__.py", "workflow.js"):
+            with open(os.path.join(REPO_ROOT, "backtest", name), encoding="utf-8") as fh:
+                src = fh.read()
+            self.assertNotIn("bypassPermissions", src, name)
+            self.assertNotIn("dangerously-skip-permissions", src, name)
+
+    def test_skill_disallowed_in_every_mode(self):
+        for mode in ("full", "offline"):
+            self.assertIn("Skill", run_cli.disallowed(mode))
+
+    def test_relative_manifest_paths_resolve_against_manifest_dir(self):
+        self.prepare("--yes")
+        mp = os.path.join(self.out, "manifest.json")
+        m = self.manifest()
+        for r in m["runs"]:
+            for k in ("run_dir", "prompt_path", "bundle_dir", "skill_dir", "output_path"):
+                r[k] = os.path.relpath(r[k], self.out)
+        with open(mp, "w") as fh:
+            json.dump(m, fh)
+        self.fake_argv_binary()
+        cwd = os.getcwd()
+        os.chdir(self.tmp.name)
+        self.addCleanup(os.chdir, cwd)
+        rc, _ = cli("run", "--manifest", os.path.relpath(mp))
+        self.assertEqual(rc, 0)
+        for r in m["runs"]:
+            rd = os.path.join(self.out, r["run_dir"])
+            with open(os.path.join(rd, "argv.json")) as fh:
+                argv = json.load(fh)
+            i = argv.index("--add-dir")
+            self.assertEqual(argv[i + 1], os.path.join(self.out, r["bundle_dir"]))
+            self.assertEqual(argv[i + 3], os.path.join(self.out, r["skill_dir"]))
+
+    def test_batch_exit_kills_live_process_groups(self):
+        self.prepare("--yes")
+        pidf = os.path.join(self.tmp.name, "child.pid")
+        fake = os.path.join(self.tmp.name, "f4.py")
+        with open(fake, "w") as fh:
+            fh.write("#!%s\nimport subprocess, sys, time\n"
+                     "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                     "open(%r, 'w').write(str(c.pid))\ntime.sleep(60)\n" % (sys.executable, pidf))
+        os.chmod(fake, 0o755)
+        os.environ["BACKTEST_CLAUDE_BIN"] = fake
+        self.addCleanup(os.environ.pop, "BACKTEST_CLAUDE_BIN", None)
+        import threading
+        import time
+        real = run_cli.run_one
+        calls = []
+
+        def interrupted(*a, **k):
+            if calls:
+                raise KeyboardInterrupt
+            calls.append(1)
+            threading.Thread(target=real, args=a, kwargs=k, daemon=True).start()
+            for _ in range(100):
+                if os.path.exists(pidf) and run_cli.live_count():
+                    break
+                time.sleep(0.05)
+            raise RuntimeError("batch aborted")
+
+        with mock.patch.object(run_cli, "run_one", interrupted):
+            with self.assertRaises(RuntimeError):
+                run_cli.run_manifest(os.path.join(self.out, "manifest.json"), parallel=1,
+                                     timeout=60)
+        pid = int(open(pidf).read())
+        for _ in range(50):
+            try:
+                os.kill(pid, 0)
+            except OSError:
+                break
+            time.sleep(0.1)
+        else:
+            self.fail("grandchild survived the aborted batch")
 
     def test_failure_and_timeout_recorded(self):
         d = os.path.join(self.tmp.name, "FAILrun")
@@ -371,7 +481,7 @@ class RunnerTests(Base):
 
     def test_disallowed_lists(self):
         self.assertIn("WebSearch", run_cli.disallowed("offline"))
-        self.assertEqual(len(run_cli.disallowed("full")), 3)
+        self.assertEqual(len(run_cli.disallowed("full")), 4)
 
 
 class WorkflowTests(unittest.TestCase):

@@ -1,6 +1,7 @@
 You are valuing the subject property described in `{BUNDLE_DIR}/context.json` as of {VALUATION_DATE} (target {TARGET_ID}). Produce a market-value estimate with an uncertainty range.
 
 {SKILL_LINE}
+Do not use the Skill tool; read the skill only from the path given above (or not at all if none is given).
 
 Deal data comes only from `{BUNDLE_DIR}` (the Tax Authority exports in `exports/`, and `context.json`). Besides the bundle, you may read only the skill folder named above (when there is one, including its scripts such as `scripts/govmap/`) and write only to the output path below. Do not read any other local folder.
 
