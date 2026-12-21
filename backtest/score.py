@@ -1,4 +1,15 @@
-"""Scoring, leakage audit and skill-creator grading output for the backtest (stdlib only)."""
+"""Scoring, leakage audit and skill-creator grading output for the backtest (stdlib only).
+
+Known limits of the audit and report:
+- A run that both fails (invalid estimate) and leaks is counted in both the `failed` and
+  `leak_suspect` lists.
+- The actual price is matched only as plain digits ("5480000") or with thousands commas
+  ("5,480,000"). Not matched: "5.48M", "5 480 000", Hebrew word forms (e.g. "5.48 \u05de\u05d9\u05dc\u05d9\u05d5\u05df").
+- actual_price_seen only counts results of web/MCP/fetch/browser tools, Bash commands using
+  govmap/curl/wget/http, and Read/Grep/Glob outside the bundle and run dirs. The agent's own
+  calculations, its outputs and the bundle are exempt.
+- The govmap tool-profile counter counts Bash commands only.
+"""
 import json
 import math
 import os
@@ -134,13 +145,51 @@ def _price_re(actual):
             re.compile(r"(?<![\d,])%s(?!\d|,\d)" % re.escape("{:,}".format(n)))]
 
 
+def _forms(*paths):
+    out = set()
+    for p in paths:
+        if p:
+            out.add(os.path.abspath(p))
+            out.add(os.path.realpath(p))
+    return out
+
+
+def _refs(s, forms):
+    return any(f in s for f in forms)
+
+
+def _price_tool(name, inp, s, local):
+    """True if a result of this tool call can show the outside world's data."""
+    low = name.lower()
+    if name in ("WebSearch", "WebFetch") or "mcp" in low or "fetch" in low or "browser" in low:
+        return True
+    if name == "Bash":
+        cmd = str(inp.get("command", "")) if isinstance(inp, dict) else ""
+        return any(k in cmd for k in ("govmap", "curl", "wget", "http"))
+    if name in ("Read", "Grep", "Glob"):
+        return not _refs(s, local)
+    return False
+
+
+def _snip(text, i=0, n=120):
+    a = max(0, i - 40)
+    return text[a:a + n]
+
+
 def leak_audit(transcript_text, corpus_root, export_names, actual, estimate, valuation_date,
-               tools, bundle_dir=None):
-    leak, notes = [], []
+               tools, bundle_dir=None, run_dir=None):
+    leak, notes, evidence = [], [], []
     profile = {"web_search": 0, "web_fetch": 0, "govmap": 0}
     uses, results, structured = _blocks(transcript_text or "")
     price_res = _price_re(actual)
-    exempt = set()
+    local = _forms(bundle_dir, run_dir)
+    corpus_forms = _forms(corpus_root)
+    counted = {}
+
+    def hit(reason, tool, snippet):
+        leak.append(reason)
+        evidence.append({"reason": reason, "tool": tool, "snippet": snippet[:120]})
+
     for tid, name, inp in uses:
         s = json.dumps(inp, ensure_ascii=False) if inp is not None else ""
         hay = name + " " + s
@@ -150,23 +199,31 @@ def leak_audit(transcript_text, corpus_root, export_names, actual, estimate, val
             profile["web_fetch"] += 1
         elif name == "Bash" and isinstance(inp, dict) and "govmap" in str(inp.get("command", "")):
             profile["govmap"] += 1
-        if any(b in hay for b in BLOCKED):
-            leak.append("blocked_source")
-        if (corpus_root and corpus_root in s) or any(e and e in s for e in export_names):
-            leak.append("corpus_path")
+        for b in BLOCKED:
+            if b in hay:
+                hit("blocked_source", name, _snip(hay, hay.index(b)))
+                break
+        if _refs(s, corpus_forms) or (any(e and e in s for e in export_names)
+                                      and not _refs(s, local)):
+            hit("corpus_path", name, _snip(s))
         if tools == "offline" and name in ("WebSearch", "WebFetch"):
-            leak.append("web_tool")
-        if bundle_dir and tid is not None and bundle_dir in s:
-            exempt.add(tid)
+            hit("web_tool", name, _snip(s))
+        if tid is not None:
+            counted[tid] = (name, _price_tool(name, inp, s, local))
     if structured:
-        seen = [t for tid, t in results if tid is None or tid not in exempt]
+        seen = [(counted[tid][0], t) for tid, t in results
+                if tid in counted and counted[tid][1]]
     else:
-        seen = [transcript_text or ""]
-    if any(r.search(t) for t in seen for r in price_res):
-        leak.append("actual_price_seen")
+        seen = [("transcript", transcript_text or "")]
+    for tool, t in seen:
+        for r in price_res:
+            m = r.search(t)
+            if m:
+                hit("actual_price_seen", tool, _snip(t, m.start()))
+                break
     e = estimate if isinstance(estimate, dict) else {}
     if isinstance(e.get("exposure"), dict) and e["exposure"].get("saw_subject_price") is True:
-        leak.append("self_reported_exposure")
+        hit("self_reported_exposure", "estimate.json", str(e["exposure"].get("note", "")))
     ti = e.get("time_index")
     periods = ti.get("periods_used") if isinstance(ti, dict) else None
     if isinstance(periods, list) and any(isinstance(p, str) and p >= valuation_date[:7] for p in periods):
@@ -176,7 +233,7 @@ def leak_audit(transcript_text, corpus_root, export_names, actual, estimate, val
         notes.append("orthophoto_after_sale")
     order = ["blocked_source", "corpus_path", "actual_price_seen", "self_reported_exposure", "web_tool"]
     leak = sorted(set(leak), key=order.index)
-    return {"leak": leak, "notes": notes, "tool_profile": profile}
+    return {"leak": leak, "notes": notes, "tool_profile": profile, "evidence": evidence}
 
 
 # ---------------------------------------------------------------- grading
@@ -214,9 +271,10 @@ def grade_run(run_dir, target, corpus_root, export_names, tools, bundle_dir=None
         exps.append({"text": EXPECTATIONS[2], "passed": False, "evidence": why})
     text = _read_transcript(run_dir)
     audit = leak_audit(text or "", corpus_root, export_names, actual, obj if valid else None,
-                       target["sale_date"], tools, bundle_dir)
+                       target["sale_date"], tools, bundle_dir, run_dir)
     if audit["leak"]:
-        ev = "leak: " + ", ".join(audit["leak"])
+        ev = "leak: " + ", ".join(
+            "%s (%s)" % (x["reason"], x["tool"]) for x in audit["evidence"])
     elif baseline:
         ev = "deterministic baseline; no transcript"
     elif text is None:
@@ -232,6 +290,7 @@ def grade_run(run_dir, target, corpus_root, export_names, tools, bundle_dir=None
                     "backtest": {"valid": valid, "mu": mu, "actual": actual, "metrics": metrics,
                                  "leak": audit["leak"], "notes": audit["notes"],
                                  "tool_profile": audit["tool_profile"],
+                                 "evidence": audit["evidence"],
                                  "leak_suspect": bool(audit["leak"])}},
     }
     os.makedirs(run_dir, exist_ok=True)
@@ -267,32 +326,52 @@ def score_backtest(run_root):
     with open(os.path.join(run_root, "manifest.json"), encoding="utf-8") as fh:
         man = json.load(fh)
     targets = {t["slug"]: t for t in man["targets"]}
+    run_root = os.path.abspath(run_root)
     root, names, tools = man["corpus_root"], man["export_names"], man["tools"]
     recs = []
 
     def add(slug, config, rep, run_dir, baseline=False):
         t = targets[slug]
-        g = grade_run(run_dir, t, root, names, tools,
-                      bundle_dir=os.path.join(run_root, slug, "bundle"), baseline=baseline)
+        try:
+            g = grade_run(run_dir, t, root, names, tools,
+                          bundle_dir=os.path.join(run_root, slug, "bundle"), baseline=baseline)
+        except Exception as exc:  # one bad run must not stop the scoring
+            recs.append({"slug": slug, "config": config, "rep": rep, "run_dir": run_dir,
+                         "valid": False, "mu": None, "actual": t["actual"], "leak": [], "notes": [],
+                         "tool_profile": {"web_search": 0, "web_fetch": 0, "govmap": 0},
+                         "estimate_errors": ["grading error: %r" % (exc,)], "metrics": None})
+            return
         b = g["summary"]["backtest"]
         m = b["metrics"]
         recs.append({"slug": slug, "config": config, "rep": rep, "run_dir": run_dir,
                      "valid": b["valid"], "mu": b["mu"], "actual": t["actual"],
                      "leak": b["leak"], "notes": b["notes"], "tool_profile": b["tool_profile"],
                      "estimate_errors": [] if b["valid"] else [g["expectations"][0]["evidence"]],
+                     "evidence": b["evidence"],
                      "metrics": dict(m, mu=b["mu"], actual=t["actual"]) if m else None})
 
     for r in man["runs"]:
         add(r["slug"], r["config"], r["rep"], r["run_dir"])
     corpus = corpus_mod.load_corpus(man["corpus_config"])
     for t in man["targets"]:
-        deals = corpus_mod.market_deals(corpus, t["market_id"], t["sale_date"])
-        e = naive_mod.naive_estimate(deals, t)
         d = os.path.join(run_root, t["slug"], "naive", "run-1")
-        if e is not None:
-            os.makedirs(os.path.join(d, "outputs"), exist_ok=True)
-            with open(os.path.join(d, "outputs", "estimate.json"), "w", encoding="utf-8") as fh:
-                json.dump(e, fh, indent=2)
+        ep = os.path.join(d, "outputs", "estimate.json")
+        if os.path.exists(ep):
+            os.remove(ep)
+        try:
+            deals = corpus_mod.market_deals(corpus, t["market_id"], t["sale_date"])
+            e = naive_mod.naive_estimate(deals, t)
+            if e is not None:
+                os.makedirs(os.path.join(d, "outputs"), exist_ok=True)
+                with open(ep, "w", encoding="utf-8") as fh:
+                    json.dump(e, fh, indent=2)
+        except Exception as exc:
+            os.makedirs(d, exist_ok=True)
+            recs.append({"slug": t["slug"], "config": "naive", "rep": 1, "run_dir": d,
+                         "valid": False, "mu": None, "actual": t["actual"], "leak": [], "notes": [],
+                         "tool_profile": {"web_search": 0, "web_fetch": 0, "govmap": 0},
+                         "estimate_errors": ["naive error: %r" % (exc,)], "metrics": None})
+            continue
         add(t["slug"], "naive", 1, d, baseline=True)
 
     configs = []

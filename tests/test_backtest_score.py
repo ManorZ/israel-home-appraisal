@@ -43,9 +43,9 @@ def res(text, i="1"):
         {"type": "tool_result", "tool_use_id": i, "content": text}]}}
 
 
-def audit(text, e=None, tools="full", actual=ACTUAL, bundle_dir=None):
-    return S.leak_audit(text, "/secret/corpus", ["g90101.xls"], actual,
-                        e if e is not None else est(), D, tools, bundle_dir)
+def audit(text, e=None, tools="full", actual=ACTUAL, bundle_dir=None, run_dir=None, exports=("g90101.xls",)):
+    return S.leak_audit(text, "/secret/corpus", list(exports), actual,
+                        e if e is not None else est(), D, tools, bundle_dir, run_dir)
 
 
 class MetricTests(unittest.TestCase):
@@ -87,6 +87,8 @@ class LeakTests(unittest.TestCase):
     def test_actual_price_and_blocked_source(self):
         t = jl(use("WebFetch", {"url": "https://www.nadlan.gov.il/x"}), res("sold for 4,250,000 NIS"))
         r = audit(t)
+        self.assertEqual({x["reason"] for x in r["evidence"]}, {"blocked_source", "actual_price_seen"})
+        self.assertTrue(all(x["tool"] == "WebFetch" and len(x["snippet"]) <= 120 for x in r["evidence"]))
         self.assertIn("blocked_source", r["leak"])
         self.assertIn("actual_price_seen", r["leak"])
         self.assertEqual(r["tool_profile"]["web_fetch"], 1)
@@ -104,14 +106,38 @@ class LeakTests(unittest.TestCase):
         self.assertEqual(audit(t)["leak"], [])
 
     def test_digit_boundaries(self):
-        self.assertEqual(audit(jl(use("Bash", {"command": "ls"}), res("x 14250000 y")))["leak"], [])
-        self.assertIn("actual_price_seen", audit(jl(use("Bash", {"command": "ls"}), res("p=4250000."))) ["leak"])
-        self.assertEqual(audit(jl(use("Bash", {"command": "ls"}), res("4,250,0001")))["leak"], [])
+        def w(txt):
+            return audit(jl(use("WebFetch", {"url": "https://x.org"}), res(txt)))["leak"]
+        self.assertEqual(w("x 14250000 y"), [])
+        self.assertEqual(w("4,250,0001"), [])
+        self.assertIn("actual_price_seen", w("p=4250000."))
+        self.assertIn("actual_price_seen", w("a,4250000,b"))
+
+    def test_price_only_counts_from_outside_tools(self):
+        calc = jl(use("Bash", {"command": 'python3 -c "print(round(4.25e6,-4))"'}), res("4250000.0"))
+        self.assertEqual(audit(calc)["leak"], [])
+        curl = jl(use("Bash", {"command": "curl https://x.org"}), res("4250000"))
+        self.assertIn("actual_price_seen", audit(curl)["leak"])
+        gm = jl(use("Bash", {"command": "python scripts/govmap/x.py"}), res("4250000"))
+        self.assertIn("actual_price_seen", audit(gm)["leak"])
+        own = jl(use("Read", {"file_path": "/run/t1/with_skill/run-1/outputs/estimate.json"}), res("4250000"))
+        self.assertEqual(audit(own, run_dir="/run/t1/with_skill/run-1")["leak"], [])
+        out = jl(use("Read", {"file_path": "/elsewhere/x.txt"}), res("4250000"))
+        self.assertIn("actual_price_seen", audit(out, run_dir="/run/t1/with_skill/run-1")["leak"])
+        mcp = jl(use("mcp__x__search", {"q": "a"}), res("4,250,000"))
+        self.assertIn("actual_price_seen", audit(mcp)["leak"])
 
     def test_bundle_read_exempt(self):
-        t = jl(use("Bash", {"command": "cat /run/t1/bundle/x.csv"}), res("4250000"))
+        t = jl(use("Read", {"file_path": "/run/t1/bundle/x.csv"}), res("4250000"))
         self.assertEqual(audit(t, bundle_dir="/run/t1/bundle")["leak"], [])
         self.assertIn("actual_price_seen", audit(t)["leak"])
+
+    def test_export_basename_inside_bundle_ok(self):
+        t = jl(use("Bash", {"command": "cat /run/t1/bundle/exports/90101.xls"}))
+        self.assertEqual(audit(t, bundle_dir="/run/t1/bundle", exports=["90101.xls"])["leak"], [])
+        self.assertIn("corpus_path", audit(t, exports=["90101.xls"])["leak"])
+        t = jl(use("Bash", {"command": "cat /secret/corpus/x.xls"}))
+        self.assertIn("corpus_path", audit(t, bundle_dir="/run/t1/bundle", exports=["90101.xls"])["leak"])
 
     def test_corpus_path_and_nadlan_lookup(self):
         r = audit(jl(use("Read", {"file_path": "/secret/corpus/a.txt"})))
@@ -137,6 +163,8 @@ class LeakTests(unittest.TestCase):
         t = jl(use("Bash", {"command": "python scripts/govmap/x.py"}), res("ok"))
         self.assertEqual(audit(t)["tool_profile"]["govmap"], 1)
         self.assertIn("actual_price_seen", audit("raw output 4,250,000 here")["leak"])
+        r = audit(jl(use("WebFetch", {"url": "x"}), res("4,250,000")))
+        self.assertEqual(r["evidence"][0]["tool"], "WebFetch")
         self.assertEqual(audit("garbage\n{bad")["leak"], [])
 
 
@@ -210,6 +238,28 @@ class RunTests(unittest.TestCase):
         self.assertEqual([f["slug"] for f in rep["failed"]], ["t1"])
         self.assertEqual(rep["failed"][0]["config"], "with_skill")
 
+    def test_exception_in_one_run_and_stale_naive(self):
+        self.run_dir("t1", "with_skill", est(mu=4_400_000))
+        bad = self.entry(1, "broken")
+        self.manifest([self.entry(), bad])
+        nd = os.path.join(self.root, "t1", "naive", "run-1", "outputs")
+        os.makedirs(nd)
+        with open(os.path.join(nd, "estimate.json"), "w") as fh:
+            fh.write("stale")
+        orig = S.grade_run
+        def boom(run_dir, *a, **k):
+            if "broken" in run_dir:
+                raise RuntimeError("kaput")
+            return orig(run_dir, *a, **k)
+        S.grade_run = boom
+        self.addCleanup(setattr, S, "grade_run", orig)
+        rep = S.score_backtest(self.root)
+        self.assertEqual(rep["configs"]["with_skill"]["aggregate"]["n"], 1)
+        self.assertTrue(any("kaput" in "".join(f["reasons"]) and f["config"] == "broken"
+                            for f in rep["failed"]))
+        with open(os.path.join(nd, "estimate.json")) as fh:
+            self.assertNotEqual(fh.read(), "stale")
+
     def test_score_backtest_end_to_end(self):
         self.run_dir("t1", "with_skill", est(mu=4_400_000))
         d2 = os.path.join(self.root, "t1", "with_skill", "run-2")
@@ -227,6 +277,8 @@ class RunTests(unittest.TestCase):
         self.assertEqual(lk["aggregate"]["n"], 0)
         self.assertEqual(lk["exposed"]["n"], 1)
         self.assertEqual(rep["leak_suspect"][0]["reasons"], ["blocked_source"])
+        with open(os.path.join(d3, "grading.json")) as fh:
+            self.assertIn("blocked_source (WebFetch)", json.load(fh)["expectations"][3]["evidence"])
         self.assertEqual(rep["leak_suspect"][0]["config"], "leaky")
         nv = rep["configs"]["naive"]
         self.assertEqual(nv["aggregate"]["n"], 1)
