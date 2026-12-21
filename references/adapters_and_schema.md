@@ -347,6 +347,14 @@ The subject record is written in Phase 1 and completed in Phase 5A. It feeds `AP
       "resolution": "two dwellings (user_observed)"
     }
   ],
+  "cross_checks": {
+    "nadlan": {
+      "status": "no_deals", "source": "user: the nadlan page for the address lists no sale deals",
+      "url": "https://www.nadlan.gov.il/?view=address&id=<addr_id>&page=deals",
+      "address": { "house_num_ok": true, "letter_ok": true, "settlement_ok": true },
+      "verdict": "insufficient"
+    }
+  },
   "open_questions": [],
   "dd_items": [ "Confirm how the 920 m² is split in the נסח טאבו / הסכם שיתוף (equal split assumed)." ]
 }
@@ -371,6 +379,11 @@ The subject record is written in Phase 1 and completed in Phase 5A. It feeds `AP
   - no open `ADDRESS_PARCEL_MISMATCH`;
   - a `user_decision` on every `boundary_check` gush that `needs_review`.
 - `boundary_check.gushim[]` comes from the bundled tool's `gush:` items (`scripts/govmap/README.md`) or from the user's manual boundary check.
+- `cross_checks.nadlan` (SKILL.md Phase 1 step 4) is written by `scripts/nadlan/crosscheck.py`.
+  - `status`: `pending`, `address_only` (address resolved, deals not compared yet), `done`, `no_deals` (the address or parcel has no deals) or `waived_by_user`. `no_deals` and `waived_by_user` say who established them in `source`.
+  - `verdict` (with `done`): `pass` when a deal on the subject's parcel matches at least two traits (built area within max(10 m², 10 %), rooms within 0.5, year built within 2 years), `fail` when the parcel's deals disagree, `insufficient` when there is too little to compare.
+  - Any `address` flag that is `false` needs an `ADDRESS_PARCEL_MISMATCH` in `conflicts`.
+  - Gate 1 needs `done` + `pass`, `no_deals` or `waived_by_user`, with the address matching.
 - `gate1_blockers` lists what still stops Gate 1, such as a scope decision, `sub_parcel` or the nadlan cross-check. It must be empty when `gate1_passed` is `true`.
 - `district` is the CBS district used for the index (Phase 3).
 - A field may carry a `range` (`[low, high]`) when the answer is approximate ("early 1990s"); `value` is then the point used.

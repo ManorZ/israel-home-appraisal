@@ -112,6 +112,24 @@ class SubjectRecordValidator(unittest.TestCase):
         def f(r): r["gate1_blockers"] = ["user decision on gush scope"]
         self.assertIn("gate1_passed with gate1_blockers still listed", self.mutate(f))
 
+    def test_gate1_needs_nadlan_crosscheck(self):
+        def f(r): r["cross_checks"]["nadlan"].update(status="address_only")
+        self.assertIn("without a completed nadlan cross-check", self.mutate(f))
+        def g(r): r.pop("cross_checks")
+        self.assertIn("without a completed nadlan cross-check", self.mutate(g))
+
+    def test_nadlan_address_disagreement_needs_mismatch(self):
+        def f(r): r["cross_checks"]["nadlan"]["address"]["letter_ok"] = False
+        self.assertIn("record an ADDRESS_PARCEL_MISMATCH", self.mutate(f))
+
+    def test_nadlan_done_pass_is_enough(self):
+        def f(r): r["cross_checks"]["nadlan"].update(status="done", verdict="pass")
+        self.assertEqual(self.mutate(f), "")
+
+    def test_nadlan_no_deals_needs_source(self):
+        def f(r): r["cross_checks"]["nadlan"].pop("source")
+        self.assertIn("say who established no_deals", self.mutate(f))
+
 
 if __name__ == "__main__":
     unittest.main()
