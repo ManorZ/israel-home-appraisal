@@ -115,7 +115,7 @@ Every external call implements a uniform envelope:
 - **CBS API (preferred; verify live, endpoints and series codes can change):** `https://api.cbs.gov.il/index/data/price?id=<code>&format=json&download=false&startPeriod=MM-YYYY&endPeriod=MM-YYYY&PageSize=1000`. Find the codes in the catalog (`https://api.cbs.gov.il/index/catalog/chapter?id=aa`, then its subject ids): one national housing price series and six district series (`ירושלים`, `צפון`, `חיפה`, `מרכז`, `תל אביב`, `דרום`). Check the response shape before parsing (when last checked, values sat under `month[0].date[]` as `year`, `month`, `currBase.value`). Fall back to web search or a user-downloaded series file when the API is unreachable.
 - **Chain-linking:** district series start later than national. For a period `t` before the first district value `d0`, use `district(d0) × national(t) / national(d0)` and set `"chain_linked": true` on that entry, so the dashboard can label it.
 - **Bi-monthly convention:** a value labeled month M covers months M and M+1. A sale in month m maps to the mean of the labels covering it (m−1 and m; only the existing one at a series edge), and that mean is `index(t_comp)`.
-- **Future MCP/API hook:** Direct query against CBS public price-index API (`cbs.gov.il`). Flag as provisional the last 3 published values (approximately; follow CBS's own provisional marking).
+- **Future MCP/API hook:** MCP wrapper around the CBS price-index API above (`api.cbs.gov.il`). Flag as provisional the last 3 published values (approximately; follow CBS's own provisional marking).
 
 ### 1.6 `fetch_planning_zoning` & `fetch_tabu_extract` (Due Diligence & Rights)
 - **Output:**
@@ -210,7 +210,7 @@ The Phase 8 HTML dashboard generator consumes **one single normalized JSON objec
     { "id": "", "label": "", "val": 0, "min": 0, "max": 0, "step": 1000, "checked": true, "ref_range": "", "provenance": "verified_doc|user_observed|broker_verbal|user_estimate" }
   ],
   "bid_strategy_params": {
-    "round_step_nis": "50000|25000|10000",
+    "round_step_nis": 50000,
     "elevated_risk": false,
     "open_low_pct": 0.08,
     "open_high_pct": 0.04,
@@ -275,9 +275,9 @@ The Phase 8 HTML dashboard generator consumes **one single normalized JSON objec
 - `methods[].source_kind`: `Hybrid` is the token for SKILL.md's `Hybrid (Data + Heuristic)`; display it with the full label.
 - `bid_strategy_params` percentages are offsets from `netMu = μ - CapEx` (SKILL.md Phase 7):
   - Buyer opening bid `netMu × [1 - open_low_pct, 1 - open_high_pct]`: `0.08 / 0.04` for standard risk; when `elevated_risk` is true set `0.11 / 0.05` (`[0.89, 0.95]`).
-  - Fair-close `netMu × [1 - close_low_pct, 1 + close_high_pct]`; walk-away `netMu × (1 + walk_away_pct)`, capped at `rebuild_ceiling.low_nis` when `cap_walk_away_at_rebuild` is true.
+  - Fair-close `netMu × [1 - close_low_pct, 1 + close_high_pct]`; walk-away `netMu × (1 + walk_away_pct)`, capped at `rebuild_ceiling.low_nis` when `cap_walk_away_at_rebuild` is true, and then rounded **down** to `round_step_nis` when that cap binds (never above `rebuild_ceiling.low_nis`); every other endpoint rounds to the nearest step.
   - Seller (`user_role = seller`): Listing Anchor `netMu × [1 + listing_low_pct, 1 + listing_high_pct]` = `[1.04, 1.08]`, Realistic Closing Band reuses `close_*_pct` = `[0.98, 1.02]`, Minimum Floor `netMu × (1 - seller_floor_pct)` = `0.95`.
-  - `round_step_nis` follows the price tier of the live `netMu`: `50000` if `netMu >= 3M ₪`, `25000` for `1.5M–3M ₪`, `10000` below `1.5M ₪`. Pick it again whenever `netMu` changes, because a CapEx edit can move the value into another tier.
+  - `round_step_nis` follows the price tier of the live `netMu`: `50000` if `netMu >= 3M ₪`, `25000` for `1.5M–3M ₪`, `10000` below `1.5M ₪`. The bundle stores the step for the build-time `netMu`; the dashboard recomputes the tier live from `netMu`. Pick it again whenever `netMu` changes, because a CapEx edit can move the value into another tier.
 
 ---
 

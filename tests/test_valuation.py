@@ -189,28 +189,33 @@ class BidBands(unittest.TestCase):
         self.assertEqual(std["opening"], (3_000_000, 3_150_000), "standard band is the wrong answer for case 6")
         self.assertEqual(std["walk_away"], 3_450_000, "uncapped walk-away")
         self.assertFalse(b["walk_away_above_ceiling"])
-        self.assertEqual(b["walk_away_floor_to_ceiling"], 3_350_000, "case 6 ceiling is on the grid: readings agree")
+        self.assertTrue(b["walk_away_ceiling_binds"], "case 6: rebuild low < 1.05 x netMu, on the grid")
 
     def test_walk_away_rounding_vs_off_grid_ceiling(self):
-        # AMBIGUITY_CHOICES['rounding']: min() first, then nearest (reference engine). An off-grid
-        # rebuild_ceiling_low can then round ABOVE the ceiling; the oracle reports it, and the
-        # floor-to-ceiling alternative stays <= the ceiling. No grader sits on this edge.
+        # c9 (SKILL.md Phase 7): when rebuild_ceiling_low binds, the walk-away is rounded DOWN to the
+        # step so it never exceeds the ceiling; nearest rounding would give 3,350,000 > 3,330,000.
         b = F.buyer_bands(3_280_000, elevated=True, rebuild_low=3_330_000)
         self.assertEqual((b["walk_away_raw"], b["walk_away"], b["walk_away_above_ceiling"]),
-                         (3_330_000, 3_350_000, True))
-        self.assertEqual(b["walk_away_floor_to_ceiling"], 3_300_000)
-        self.assertLessEqual(b["walk_away_floor_to_ceiling"], 3_330_000)
+                         (3_330_000, 3_300_000, False))
+        self.assertTrue(b["walk_away_ceiling_binds"])
+        self.assertLessEqual(b["walk_away"], 3_330_000)
         lo = F.buyer_bands(3_280_000, elevated=True, rebuild_low=3_320_000)
         self.assertEqual((lo["walk_away"], lo["walk_away_above_ceiling"]), (3_300_000, False))
+        # a ceiling equal to 1.05 x netMu still binds (off grid -> down): 3,200,000 x 1.05 = 3,360,000
+        eq = F.buyer_bands(3_200_000, rebuild_low=3_360_000)
+        self.assertEqual((eq["walk_away"], eq["walk_away_ceiling_binds"]), (3_350_000, True))
+        eq2 = F.buyer_bands(3_220_000, rebuild_low=3_381_000)   # nearest would be 3,400,000 > ceiling
+        self.assertEqual(eq2["walk_away"], 3_350_000)
 
     def test_walk_away_flag_only_against_rebuild_ceiling(self):
         # Rounding up the uncapped 1.05*netMu is not a ceiling breach.
         no_ceiling = F.buyer_bands(3_310_000)          # 1.05x = 3,475,500 -> 3,500,000
         self.assertEqual(no_ceiling["walk_away"], 3_500_000)
         self.assertFalse(no_ceiling["walk_away_above_ceiling"])
-        slack = F.buyer_bands(3_310_000, rebuild_low=4_000_000)   # ceiling not binding
+        slack = F.buyer_bands(3_310_000, rebuild_low=4_000_000)   # ceiling not binding -> nearest
         self.assertEqual(slack["walk_away"], 3_500_000)
         self.assertFalse(slack["walk_away_above_ceiling"])
+        self.assertFalse(slack["walk_away_ceiling_binds"])
 
     def test_case6_ask_comparison(self):
         a = F.ask_comparison(3_600_000, 3_400_000, 250_000, 120_000)

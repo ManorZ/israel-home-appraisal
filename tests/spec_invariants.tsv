@@ -143,7 +143,7 @@ p7_all_in_ask	S	**All-In Ask** = $\text{Ask} + \text{CapEx}$	All-in ask
 p7_all_in_exclusions	S	purchase tax `מס רכישה`, lawyer, brokerage, mortgage appraisal/fees, permit legalization	All-in exclusions
 bid_anchor_netmu	S	anchored strictly on $\text{netMu} = \mu - \text{CapEx}$ — never on the upper CI bound	Bid anchor
 bid_no_fixed_offsets	S	**never** using hardcoded fixed-NIS offsets across different price tiers	No fixed NIS offsets
-bid_rounding	S	nearest `50,000 ₪` for $\ge 3\text{M ₪}$, nearest `25,000 ₪` for `1.5M–3M ₪`, or `10,000 ₪` below `1.5M ₪`	Rounding tiers
+bid_rounding	S	price tier (`50,000 ₪` for $\ge 3\text{M ₪}$, `25,000 ₪` for `1.5M–3M ₪`, or `10,000 ₪` below `1.5M ₪`)	Rounding tiers (c9: "nearest" stated once)
 bid_open_std	S	**`netMu × [0.92, 0.96]`** (`4%–8%` below `netMu`)	Opening standard
 bid_open_elev	S	**`netMu × [0.89, 0.95]`** (`5%–11%` below `netMu`)	Opening elevated
 bid_elev_triggers	S	Elevated risk (unpermitted work, `broker_verbal` renovation/permit claims, sparse local sample, or active district cooling)	Elevated triggers
@@ -213,7 +213,7 @@ sch_reno_pt_cbs	A	"cbs": 1.0,	cbs pass 1.0
 sch_reno_pt_rs_long	A	"rs_long": 0.5,	rs_long pass 0.5 (c4 #1)
 sch_reno_pt_residual	A	"residual": 1.0	residual pass 1.0
 sch_capex_item	A	{ "id": "", "label": "", "val": 0, "min": 0, "max": 0, "step": 1000, "checked": true, "ref_range": "", "provenance": "verified_doc|user_observed|broker_verbal|user_estimate" }	capex item shape: 4 SKILL tiers
-sch_bid_round	A	"round_step_nis": "50000|25000|10000",	round step is tiered, not a single value
+sch_bid_round	A	"round_step_nis": 50000,	round step is a number (c9: the tier for the build-time netMu, not a string placeholder)
 sch_bid_elevated	A	"elevated_risk": false,	elevated flag
 sch_bid_open_low	A	"open_low_pct": 0.08,	0.92
 sch_bid_open_high	A	"open_high_pct": 0.04,	0.96
@@ -444,3 +444,8 @@ c7_qa_headless_jsdom	D	`node` + `jsdom`	c7 headless QA tooling
 c7_qa_headless_nan	D	no `NaN`, `undefined` or `Infinity`	c7 headless leaf-text assertion
 c7_qa_headless_capex	D	changes net value (`μ − CapEx`) but leaves `σ_total`	c7 headless CapEx/sigma invariant
 c7_qa_headless_macro	D	switching macro mode changes `μ`	c7 headless macro invariant
+c9_bid_walk_away_round_down	S	When the rebuild ceiling binds, round the walk-away **down** to the step instead, so it never exceeds `rebuild_ceiling_low`.	c9: ceiling-bound walk-away rounds down (else nearest)
+c9_sch_walk_away_round_down	A	rounded **down** to `round_step_nis` when that cap binds (never above `rebuild_ceiling.low_nis`)	c9: schema field rule matches SKILL.md walk-away rounding
+c9_db_walk_away_round_down	D	rounded down to the step when that cap binds	c9: dashboard engine rounds a ceiling-bound walk-away down
+c9_sch_round_step_build_time	A	The bundle stores the step for the build-time `netMu`; the dashboard recomputes the tier live from `netMu`.	c9: round_step_nis is the build-time tier; dashboard recomputes live
+c9_sch_cbs_mcp_hook	A	**Future MCP/API hook:** MCP wrapper around the CBS price-index API above	c9: CBS hook is an MCP wrapper of the documented API

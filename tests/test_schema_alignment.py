@@ -82,11 +82,14 @@ class SchemaAlignsWithSkill(unittest.TestCase):
         self.assertIn(rule, read_skill_file(A), "schema must give the elevated-risk open pcts (inconsistency #5)")
 
     def test_round_step_is_tiered_from_net_mu(self):
+        # c9: the bundle holds a number (a "a|b|c" placeholder would be NaN if copied into JS); the
+        # tiering lives in the field rule, and the dashboard recomputes it live (inconsistency #6).
         step = bundle()["bid_strategy_params"]["round_step_nis"]
-        self.assertIsInstance(step, str, "round_step_nis must not be a single hardcoded value (inconsistency #6)")
-        steps = [int(s) for s in step.split("|")]
-        self.assertEqual(steps, [F.round_step(3_000_000), F.round_step(1_500_000), F.round_step(1_499_999)])
+        self.assertIsInstance(step, int, "round_step_nis example must be numeric, not a placeholder string (c9)")
+        self.assertIn(step, {F.round_step(3_000_000), F.round_step(1_500_000), F.round_step(1_499_999)})
         self.assertIn("follows the price tier of the live `netMu`", read_skill_file(A))
+        self.assertIn("The bundle stores the step for the build-time `netMu`; the dashboard recomputes the tier "
+                      "live from `netMu`.", _line(A, "`round_step_nis` follows the price tier"), "(c9)")
         self.assertIn("`round_step_nis` price tier of the live $\\mu - \\text{CapEx}$", read_skill_file(D))
 
     def test_proxy_role_field_and_value_match_skill(self):
@@ -189,7 +192,8 @@ class Phase4WordingIsPrecise(unittest.TestCase):
             self.assertIn(name, text, "SKILL.md should name the schema field %s" % name)
 
     def test_bid_rounding_is_nearest_per_endpoint_with_tier_from_net_mu(self):
-        line = next(l for l in read_skill_file(S).splitlines() if "nearest `50,000 ₪`" in l)
+        line = _line(S, "Round each endpoint to the nearest step")
+        self.assertEqual(line.count("nearest"), 1, "Phase 7 rounding sentence repeats 'nearest' (c9)")
         self.assertIn("Round each endpoint to the nearest step", line, "rounding direction unstated (inconsistency #25)")
         self.assertIn("step chosen once from the $\\text{netMu}$ price tier", line,
                       "tier source unstated (inconsistency #25)")
@@ -536,6 +540,46 @@ class DashboardHardeningC7(unittest.TestCase):
 
     def test_qa_checklist_count(self):
         self.assertEqual(len(_qa_items()), 16, "13 items + offline fallback, disclaimer, label collisions (c7)")
+
+
+class MinorFollowupsC9(unittest.TestCase):
+    """c9: iteration-2 minor notes: ceiling-bound walk-away rounds down (SKILL.md, schema, blueprint =
+    oracle), stale CBS hook wording, README / example wording aligned with the Phase 5 density rule
+    and Phase 5B (semi-annual curve, BMN diagnostic only)."""
+    longMessage = False
+
+    def test_walk_away_rounds_down_when_ceiling_binds(self):
+        rule = _line(S, "**Rational Walk-Away Ceiling:**")
+        self.assertIn("round the walk-away **down** to the step", rule, "SKILL.md walk-away rounding (c9)")
+        self.assertIn("so it never exceeds `rebuild_ceiling_low`", rule)
+        self.assertIn("rounded **down** to `round_step_nis` when that cap binds",
+                      _line(A, "walk-away `netMu × (1 + walk_away_pct)`"), "schema field rule (c9)")
+        self.assertIn("rounded down to the step when that cap binds",
+                      _line(D, "1. **Zero hardcoded rounded results"), "blueprint engine rule (c9)")
+        # off-grid ceiling: nearest would give 3,350,000 > 3,330,000; the rule gives 3,300,000
+        b = F.buyer_bands(3_280_000, elevated=True, rebuild_low=3_330_000)
+        self.assertEqual(b["walk_away"], 3_300_000)
+        self.assertFalse(b["walk_away_above_ceiling"])
+        self.assertNotIn("walk-away is rounded after the min()", F.AMBIGUITY_CHOICES["rounding"],
+                         "the walk-away rounding ambiguity is settled (c9)")
+
+    def test_cbs_hook_is_mcp_wrapper_of_documented_api(self):
+        a = read_skill_file(A)
+        self.assertNotIn("Direct query against CBS public price-index API", a, "stale hook (c9)")
+        self.assertIn("MCP wrapper around the CBS price-index API above", a)
+
+    def test_readme_proxy_trend_follows_density_rule(self):
+        line = _line("README.md", "**Phase 5 — Geometry")
+        self.assertNotIn("optional proxy-gush slope modeling", line, "README contradicts SKILL density rule (c9)")
+        self.assertIn("mandatory when density is Sparse, recommended when Moderate", line)
+        self.assertIn("Proxy time-trend is optional.", read_skill_file(S), "SKILL.md density rule unchanged")
+
+    def test_example_proxy_prompt_matches_phase_5b(self):
+        line = _line("examples/prompt_examples_for_israel_home_appraisal.md", "`r_time`, ")
+        for stale in ("חצי-שנתי או שנתי", "ו/או אינדקס מכירות חוזרות", "אפקט קבוע פר גוש"):
+            self.assertNotIn(stale, line, "example still describes the old proxy method: %r (c9)" % stale)
+        for part in ("חצי-שנתי", "`gush × settlement label`", "BMN", "לא משוקלל"):
+            self.assertIn(part, line, "example omits %r (c9)" % part)
 
 
 if __name__ == "__main__":

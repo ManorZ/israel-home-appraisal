@@ -150,11 +150,8 @@ AMBIGUITY_CHOICES = {
                    "regression and BMN fits themselves are not modelled (no linear-algebra oracle).",
     "mad": "raw (unscaled) MAD; MAD == 0 -> nothing flagged.",
     "rounding": "SETTLED (SKILL.md Phase 7): each endpoint rounded to the nearest multiple, halves up, step tier "
-                "chosen once from netMu. Still open: walk-away is rounded after the min() (as the "
-                "reference engine does). Consequence: when rebuild_ceiling_low is not a multiple of the step, the "
-                "rounded walk-away can exceed the ceiling by up to step/2; buyer_bands reports this as "
-                "walk_away_above_ceiling and also gives walk_away_floor_to_ceiling (rounded down to stay <= the "
-                "ceiling). SKILL.md does not settle which of the two is right, so no eval grader sits on this edge.",
+                "chosen once from netMu. SETTLED (c9): when rebuild_ceiling_low binds (<= netMu x 1.05), the "
+                "walk-away is rounded DOWN to the step, so it never exceeds the ceiling; otherwise nearest.",
 }
 
 
@@ -588,16 +585,17 @@ def round_nearest(x, step):
 def buyer_bands(net_mu, elevated=False, rebuild_low=None):
     st = round_step(net_mu)
     o = BUYER_OPEN_ELEVATED if elevated else BUYER_OPEN_STANDARD
-    walk_raw = net_mu * WALK_AWAY if rebuild_low is None else min(net_mu * WALK_AWAY, rebuild_low)
-    walk = round_nearest(walk_raw, st)
+    binds = rebuild_low is not None and rebuild_low <= net_mu * WALK_AWAY
+    walk_raw = rebuild_low if binds else net_mu * WALK_AWAY
+    walk = math.floor(walk_raw / st) * st if binds else round_nearest(walk_raw, st)
     return {
         "step": st,
         "opening": (round_nearest(net_mu * o[0], st), round_nearest(net_mu * o[1], st)),
         "fair_close": (round_nearest(net_mu * FAIR_CLOSE[0], st), round_nearest(net_mu * FAIR_CLOSE[1], st)),
         "walk_away_raw": walk_raw,
         "walk_away": walk,
+        "walk_away_ceiling_binds": binds,
         "walk_away_above_ceiling": rebuild_low is not None and walk > rebuild_low,
-        "walk_away_floor_to_ceiling": math.floor(walk_raw / st) * st,
     }
 
 

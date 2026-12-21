@@ -30,6 +30,7 @@
     "  Because methods share underlying market records, **never** report naive independent standard error ($\\sqrt{\\sum w_i^2 \\sigma_i^2}$) as the confidence interval. Compute:",
     "1. **Immediate Buyer CapEx (`CapEx`):** Enumerate every known post-closing repair/completion item with realistic Israeli market ranges (itemized, checkbox-toggleable, **never** conflated with seller renovation credit or unpermitted-work legal risk).",
     "2. **Offer Discipline Bands** (canonical percentage formula anchored strictly on $\\text{netMu} = \\mu - \\text{CapEx}$ — never on the upper CI bound, and **never** using hardcoded fixed-NIS offsets across different price tiers):",
+    "   - **Rational Walk-Away Ceiling:** **`min(netMu × 1.05, rebuild_ceiling_low)`** when an economic replacement ceiling is active (otherwise **`netMu × 1.05`**, i.e., `+5%` above `netMu`). When the rebuild ceiling binds, round the walk-away **down** to the step instead, so it never exceeds `rebuild_ceiling_low`.",
     "   - **Provenance sensitivity rule:** When renovation credits rely solely on `broker_verbal` claims without invoices/permits, report the unverified downside case (e.g., `-25%` haircut or `R = 0`) and condition closing on inspection/documentation. Never discount legal/permit risk based on verbal broker assurances—protect via `AS-IS` exclusion and escrow holdback.",
     "- **Zero local recent deals ($n = 0$):** Require user to provide adjacent peer gushim before outputting any market price; use them for absolute price only after user approval and the price-level check of the Phase 5B Strict Separation Rule (otherwise trend-only); never fabricate comps."
    ]
@@ -103,6 +104,7 @@
    "expected": [
     "- **Critical rule:** Never filter by `settlement_label_raw` during extraction. Query strictly by `gush` number.",
     "- **Critical rule:** Store the **full period-by-period series** covering every comparable transaction date so M1/M2 compute exact `r_time(t_comp -> t_latest) = index(t_latest) / index(t_comp) - 1` (never flat per-year haircuts). Track national and district peaks separately.",
+    "  - Fair-close `netMu × [1 - close_low_pct, 1 + close_high_pct]`; walk-away `netMu × (1 + walk_away_pct)`, capped at `rebuild_ceiling.low_nis` when `cap_walk_away_at_rebuild` is true, and then rounded **down** to `round_step_nis` when that cap binds (never above `rebuild_ceiling.low_nis`); every other endpoint rounds to the nearest step.",
     "    # 2. Geographic scope filter (NEVER rely on settlement_label_raw)",
     "1. **Periods.** `period(d)` = `YYYYH1` (months 1–6) or `YYYYH2`. Merge thin periods at the start of the window into one leading period (e.g., the first year as one annual period) until it holds enough deals; never merge the latest period, which is `T`. Thin interior periods are left to the smoothing in step 4."
    ]
@@ -435,10 +437,10 @@
     "   - Compute **Adjusted Fair Value** = $\\mu - \\text{CapEx}$.",
     "   - If an asking price is provided, compute: Ask vs. $\\mu$ (`NIS`, `%`, $z$-score, normal percentile), Ask vs. $\\mu - \\text{CapEx}$, and **All-In Ask** = $\\text{Ask} + \\text{CapEx}$ (explicitly noting exclusions: purchase tax `מס רכישה`, lawyer, brokerage, mortgage appraisal/fees, permit legalization).",
     "2. **Offer Discipline Bands** (canonical percentage formula anchored strictly on $\\text{netMu} = \\mu - \\text{CapEx}$ — never on the upper CI bound, and **never** using hardcoded fixed-NIS offsets across different price tiers):",
-    "   - Round each endpoint to the nearest step (halves round up), with the step chosen once from the $\\text{netMu}$ price tier (nearest `50,000 ₪` for $\\ge 3\\text{M ₪}$, nearest `25,000 ₪` for `1.5M–3M ₪`, or `10,000 ₪` below `1.5M ₪`).",
+    "   - Round each endpoint to the nearest step (halves round up), with the step chosen once from the $\\text{netMu}$ price tier (`50,000 ₪` for $\\ge 3\\text{M ₪}$, `25,000 ₪` for `1.5M–3M ₪`, or `10,000 ₪` below `1.5M ₪`).",
     "   - **Opening Bid Range:** Standard risk: **`netMu × [0.92, 0.96]`** (`4%–8%` below `netMu`). Elevated risk (unpermitted work, `broker_verbal` renovation/permit claims, sparse local sample, or active district cooling): widen to **`netMu × [0.89, 0.95]`** (`5%–11%` below `netMu`).",
     "   - **Disciplined Fair-Close Zone:** **`netMu × [0.98, 1.02]`** (`±2%` around `netMu`, conditional on resolving title/permit issues and documenting any `broker_verbal` claims).",
-    "   - **Rational Walk-Away Ceiling:** **`min(netMu × 1.05, rebuild_ceiling_low)`** when an economic replacement ceiling is active (otherwise **`netMu × 1.05`**, i.e., `+5%` above `netMu`).",
+    "   - **Rational Walk-Away Ceiling:** **`min(netMu × 1.05, rebuild_ceiling_low)`** when an economic replacement ceiling is active (otherwise **`netMu × 1.05`**, i.e., `+5%` above `netMu`). When the rebuild ceiling binds, round the walk-away **down** to the step instead, so it never exceeds `rebuild_ceiling_low`.",
     "   - **Provenance sensitivity rule:** When renovation credits rely solely on `broker_verbal` claims without invoices/permits, report the unverified downside case (e.g., `-25%` haircut or `R = 0`) and condition closing on inspection/documentation. Never discount legal/permit risk based on verbal broker assurances—protect via `AS-IS` exclusion and escrow holdback.",
     "   - *(If user role is **Seller**, invert framing symmetrically to Listing Anchor `netMu × [1.04, 1.08]`, Realistic Closing Band `netMu × [0.98, 1.02]`, and Minimum Floor `netMu × 0.95`.)*",
     "3. **Contextual Due-Diligence Checklist** (dynamically tailored to property type & discovered flags):",
@@ -566,7 +568,7 @@
    "end": null,
    "expected": [
     "## 3. Live Math Engine Rules (Bug Prevention)",
-    "1. **Zero hardcoded rounded results or fixed-NIS bid offsets:** Compute `mu_i`, `sigma_i`, `mu`, `sigmaWithin`, `sigmaBetween`, `sigmaTotal`, `naiveSE`, `z-score`, `normCDF(z)`, percentage-based bid bands (from `bid_strategy_params`, capped at `rebuild_ceiling.low_nis` when `cap_walk_away_at_rebuild === true`), and comps-matrix totals **from raw constants inside `updateAll()`**. Exact period-to-latest factors (`comp_cool_factors`) must come from `macro_modes`.",
+    "1. **Zero hardcoded rounded results or fixed-NIS bid offsets:** Compute `mu_i`, `sigma_i`, `mu`, `sigmaWithin`, `sigmaBetween`, `sigmaTotal`, `naiveSE`, `z-score`, `normCDF(z)`, percentage-based bid bands (from `bid_strategy_params`, capped at `rebuild_ceiling.low_nis` when `cap_walk_away_at_rebuild === true` and rounded down to the step when that cap binds), and comps-matrix totals **from raw constants inside `updateAll()`**. Exact period-to-latest factors (`comp_cool_factors`) must come from `macro_modes`.",
     "2. **Never leave orphaned static tables:** If a table is computed dynamically (e.g., `comps-matrix-body` + `comps-matrix-foot`), remove any dead static-array references from `buildStaticTables()`.",
     "3. **Every control triggers `updateAll()`:** Changing Macro mode, Renovation slider, CapEx checkbox/slider, Method Weight slider, Forest toggle, or `C_new` (when synced) must re-render KPIs, tables, Forest Plot, and subject chart markers synchronously.",
     "4. **Separate `sigma_total` from `CapEx`:** Verify that adjusting a CapEx slider **never** alters `sigma_total` or raw CI width — it shifts `netMu`, `allInAsk`, bid bands, and the Forest Plot CapEx overlays.",
@@ -841,7 +843,7 @@
     "- **CBS API (preferred; verify live, endpoints and series codes can change):** `https://api.cbs.gov.il/index/data/price?id=<code>&format=json&download=false&startPeriod=MM-YYYY&endPeriod=MM-YYYY&PageSize=1000`. Find the codes in the catalog (`https://api.cbs.gov.il/index/catalog/chapter?id=aa`, then its subject ids): one national housing price series and six district series (`ירושלים`, `צפון`, `חיפה`, `מרכז`, `תל אביב`, `דרום`). Check the response shape before parsing (when last checked, values sat under `month[0].date[]` as `year`, `month`, `currBase.value`). Fall back to web search or a user-downloaded series file when the API is unreachable.",
     "- **Chain-linking:** district series start later than national. For a period `t` before the first district value `d0`, use `district(d0) × national(t) / national(d0)` and set `\"chain_linked\": true` on that entry, so the dashboard can label it.",
     "- **Bi-monthly convention:** a value labeled month M covers months M and M+1. A sale in month m maps to the mean of the labels covering it (m−1 and m; only the existing one at a series edge), and that mean is `index(t_comp)`.",
-    "- **Future MCP/API hook:** Direct query against CBS public price-index API (`cbs.gov.il`). Flag as provisional the last 3 published values (approximately; follow CBS's own provisional marking).",
+    "- **Future MCP/API hook:** MCP wrapper around the CBS price-index API above (`api.cbs.gov.il`). Flag as provisional the last 3 published values (approximately; follow CBS's own provisional marking).",
     "### 1.6 `fetch_planning_zoning` & `fetch_tabu_extract` (Due Diligence & Rights)",
     "- **Output:**",
     "  ```json",
@@ -931,7 +933,7 @@
     "    { \"id\": \"\", \"label\": \"\", \"val\": 0, \"min\": 0, \"max\": 0, \"step\": 1000, \"checked\": true, \"ref_range\": \"\", \"provenance\": \"verified_doc|user_observed|broker_verbal|user_estimate\" }",
     "  ],",
     "  \"bid_strategy_params\": {",
-    "    \"round_step_nis\": \"50000|25000|10000\",",
+    "    \"round_step_nis\": 50000,",
     "    \"elevated_risk\": false,",
     "    \"open_low_pct\": 0.08,",
     "    \"open_high_pct\": 0.04,",
@@ -995,9 +997,9 @@
     "- `methods[].source_kind`: `Hybrid` is the token for SKILL.md's `Hybrid (Data + Heuristic)`; display it with the full label.",
     "- `bid_strategy_params` percentages are offsets from `netMu = μ - CapEx` (SKILL.md Phase 7):",
     "  - Buyer opening bid `netMu × [1 - open_low_pct, 1 - open_high_pct]`: `0.08 / 0.04` for standard risk; when `elevated_risk` is true set `0.11 / 0.05` (`[0.89, 0.95]`).",
-    "  - Fair-close `netMu × [1 - close_low_pct, 1 + close_high_pct]`; walk-away `netMu × (1 + walk_away_pct)`, capped at `rebuild_ceiling.low_nis` when `cap_walk_away_at_rebuild` is true.",
+    "  - Fair-close `netMu × [1 - close_low_pct, 1 + close_high_pct]`; walk-away `netMu × (1 + walk_away_pct)`, capped at `rebuild_ceiling.low_nis` when `cap_walk_away_at_rebuild` is true, and then rounded **down** to `round_step_nis` when that cap binds (never above `rebuild_ceiling.low_nis`); every other endpoint rounds to the nearest step.",
     "  - Seller (`user_role = seller`): Listing Anchor `netMu × [1 + listing_low_pct, 1 + listing_high_pct]` = `[1.04, 1.08]`, Realistic Closing Band reuses `close_*_pct` = `[0.98, 1.02]`, Minimum Floor `netMu × (1 - seller_floor_pct)` = `0.95`.",
-    "  - `round_step_nis` follows the price tier of the live `netMu`: `50000` if `netMu >= 3M ₪`, `25000` for `1.5M–3M ₪`, `10000` below `1.5M ₪`. Pick it again whenever `netMu` changes, because a CapEx edit can move the value into another tier.",
+    "  - `round_step_nis` follows the price tier of the live `netMu`: `50000` if `netMu >= 3M ₪`, `25000` for `1.5M–3M ₪`, `10000` below `1.5M ₪`. The bundle stores the step for the build-time `netMu`; the dashboard recomputes the tier live from `netMu`. Pick it again whenever `netMu` changes, because a CapEx edit can move the value into another tier.",
     "---"
    ]
   },
