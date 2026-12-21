@@ -29,6 +29,10 @@ def snapshot_skill(ref, dest):
             tf.extractall(dest, filter="data")
         except TypeError:  # Python < 3.12
             tf.extractall(dest)
+    # the nadlan deal-lookup tools are a blocked source: keep them out of the snapshot
+    nadlan = os.path.join(dest, "scripts", "nadlan")
+    if os.path.isdir(nadlan):
+        shutil.rmtree(nadlan)
 
 
 def is_dirty():
@@ -42,6 +46,25 @@ def _write_json(path, obj):
         json.dump(obj, fh, ensure_ascii=False, indent=2)
 
 
+def _forms(p):
+    return {os.path.normpath(os.path.abspath(p)), os.path.realpath(p)}
+
+
+def _inside(p, d):
+    """True if path p is d or lies under it (abspath and realpath forms)."""
+    return any(a == b or a.startswith(b.rstrip(os.sep) + os.sep)
+               for a in _forms(p) for b in _forms(d))
+
+
+def _out_conflict(root, corpus, export_dirs):
+    for d in [corpus["root"]] + export_dirs:
+        if _inside(root, d):
+            return "--out %s is inside the corpus (%s); put the run root outside it" % (root, d)
+        if _inside(d, root):
+            return "the corpus (%s) is inside --out %s; put the run root elsewhere" % (d, root)
+    return None
+
+
 def cmd_prepare(a):
     configs = [c.strip() for c in a.configs.split(",") if c.strip()]
     for c in configs:
@@ -50,16 +73,32 @@ def cmd_prepare(a):
     if "old_skill" in configs and not a.baseline_ref:
         raise SystemExit("config old_skill needs --baseline-ref REF")
     root = os.path.abspath(a.out)
+    corpus = C.load_corpus(a.corpus)
+    export_dirs = sorted({os.path.dirname(f) for f in corpus["export_files"]})
+    why = _out_conflict(root, corpus, export_dirs)
+    if why:
+        print("error: " + why, file=sys.stderr)
+        return 2
     if "with_skill" in configs and is_dirty():
         if not a.allow_dirty:
             print("error: SKILL.md/references/scripts have uncommitted changes; with_skill snapshots "
                   "committed HEAD. Commit them or pass --allow-dirty.", file=sys.stderr)
             return 2
         print("warning: uncommitted skill changes are NOT in the with_skill snapshot (HEAD)")
-    if os.path.isdir(root) and os.listdir(root) and not a.force and a.yes:
-        print("error: %s is not empty; pass --force to delete its contents" % root, file=sys.stderr)
-        return 2
-    corpus = C.load_corpus(a.corpus)
+    nonempty = os.path.isdir(root) and bool(os.listdir(root))
+    has_manifest = os.path.isfile(os.path.join(root, "manifest.json"))
+    if nonempty and a.yes:
+        if not a.force:
+            print("error: %s is not empty; pass --force to delete its contents" % root,
+                  file=sys.stderr)
+            return 2
+        if not has_manifest:
+            print("error: %s is not empty and has no manifest.json; --force only clears a "
+                  "previous run root" % root, file=sys.stderr)
+            return 2
+    elif nonempty:
+        print("warning: %s is not empty; --yes will need --force%s" % (
+            root, "" if has_manifest else " and refuse anyway (no manifest.json: not a run root)"))
     targets = T.select_targets(corpus, a.n, since=a.since, market=a.market)
     k = len(targets) * len(configs) * a.reps
     per = 150 if a.tools == "offline" else 250
@@ -70,7 +109,7 @@ def cmd_prepare(a):
         return 3
     if not targets:
         raise SystemExit("no targets selected")
-    if os.path.isdir(root) and a.force:
+    if nonempty and a.force and has_manifest:
         for name in os.listdir(root):
             q = os.path.join(root, name)
             shutil.rmtree(q) if os.path.isdir(q) and not os.path.islink(q) else os.remove(q)
@@ -82,12 +121,13 @@ def cmd_prepare(a):
     if "old_skill" in configs:
         snaps["old_skill"] = os.path.join(root, "skill-old_skill")
         snapshot_skill(a.baseline_ref, snaps["old_skill"])
-    export_names = sorted({r["row_id"].split("#")[0] for r in corpus["rows"]})
+    export_names = sorted({r["row_id"].split("#")[0] for r in corpus["rows"]}
+                          | {os.path.basename(f) for f in corpus["export_files"]})
     runs, wf_runs = [], []
     for t in targets:
         base = os.path.join(root, t["slug"])
         bdir = B.build_bundle(corpus, t, os.path.join(base, "bundle"), mode=a.mask,
-                              tools=a.tools, skill_path=None)
+                              tools=a.tools, skill_path=None, write_prompt=False)
         first_prompt = None
         for c in configs:
             for rep in range(1, a.reps + 1):
@@ -101,20 +141,30 @@ def cmd_prepare(a):
                     fh.write(text)
                 first_prompt = first_prompt or text
                 runs.append({"slug": t["slug"], "config": c, "rep": rep, "prompt_path": pp,
-                             "output_path": out_path, "run_dir": rd})
+                             "output_path": out_path, "run_dir": rd, "bundle_dir": bdir,
+                             "skill_dir": snaps.get(c)})
                 wf_runs.append({"slug": t["slug"], "config": c, "rep": rep, "run_dir": rd,
                                 "output_path": out_path, "prompt": text})
         _write_json(os.path.join(base, "eval_metadata.json"),
                     {"eval_name": t["slug"], "prompt": first_prompt,
                      "assertions": list(S.EXPECTATIONS)})
+    run_id = a.run_id or os.path.basename(root.rstrip(os.sep))
+    # the answer key lives OUTSIDE the run root: agents are given paths under RUN_ROOT only
+    key_dir = root.rstrip(os.sep) + ".key"
+    os.makedirs(key_dir, exist_ok=True)
+    key_path = os.path.join(key_dir, "key.json")
+    _write_json(key_path, {"run_id": run_id, "targets": [
+        {"slug": t["slug"], "target_id": t["target_id"], "actual": t["actual"]} for t in targets]})
     _write_json(os.path.join(root, "manifest.json"), {
-        "run_id": a.run_id or os.path.basename(root.rstrip(os.sep)),
+        "run_id": run_id,
         "corpus_config": corpus["config_path"], "corpus_root": corpus["root"],
-        "export_names": export_names, "mask": a.mask, "tools": a.tools,
-        "targets": targets, "runs": runs})
+        "export_names": export_names, "export_dirs": export_dirs, "key_path": key_path,
+        "mask": a.mask, "tools": a.tools,
+        "targets": [{k: v for k, v in t.items() if k != "actual"} for t in targets],
+        "runs": runs})
     _write_json(os.path.join(root, "workflow_args.json"),
                 {"parallel": a.parallel, "runs": wf_runs})
-    print("prepared %d runs under %s" % (len(runs), root))
+    print("prepared %d runs under %s (answer key: %s)" % (len(runs), root, key_path))
     return 0
 
 
@@ -131,8 +181,8 @@ def cmd_score(a):
     rep = S.score_backtest(root)
     for c, v in rep["configs"].items():
         g = v["aggregate"]
-        print("%s: n=%d failed=%d leak=%d mdape=%s" % (
-            c, g["n"], v["n_failed"], v["n_leak_suspect"],
+        print("%s: n=%d failed=%d leak=%d no_audit=%d mdape=%s" % (
+            c, g["n"], v["n_failed"], v["n_leak_suspect"], v["n_no_audit"],
             "-" if g["mdape"] is None else "%.1f%%" % (100 * g["mdape"])))
     if a.skill_creator:
         p = subprocess.run([sys.executable, "-m", "scripts.aggregate_benchmark", root,
@@ -147,9 +197,10 @@ def cmd_score(a):
         notes = bench.setdefault("notes", [])
         for c, v in rep["configs"].items():
             g = v["aggregate"]
-            notes.append("backtest %s: n=%d, MdAPE %s, within10 %s, cov80 %s, failed %d, leak-suspect %d" % (
-                c, g["n"], _pct(g["mdape"]), _pct(g["hit10"]), _pct(g["cov80"]),
-                v["n_failed"], v["n_leak_suspect"]))
+            notes.append("backtest %s: n=%d, MdAPE %s, within10 %s, cov80 %s, failed %d, "
+                         "leak-suspect %d, no-transcript %d" % (
+                             c, g["n"], _pct(g["mdape"]), _pct(g["hit10"]), _pct(g["cov80"]),
+                             v["n_failed"], v["n_leak_suspect"], v["n_no_audit"]))
         _write_json(bp, bench)
     return 0
 
@@ -165,7 +216,8 @@ def _config_errors(rep, config):
     runs = [r for r in rep.get("runs") or [] if r["config"] == config]
     if runs:
         for r in runs:
-            if r["valid"] and not r["leak"] and r.get("mu"):
+            if (r["valid"] and not r["leak"] and r.get("mu")
+                    and "no_transcript" not in (r.get("notes") or [])):
                 per.setdefault(r["slug"], []).append(abs(math.log(r["mu"] / actual[r["slug"]])))
     else:
         for t in rep["targets"]:

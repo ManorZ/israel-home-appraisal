@@ -168,13 +168,101 @@ class LeakTests(unittest.TestCase):
         self.assertEqual(audit("garbage\n{bad")["leak"], [])
 
 
+ROOT = "/bt/run-x"
+RD = ROOT + "/t1/with_skill/run-1"
+BD = ROOT + "/t1/bundle"
+SK = ROOT + "/skill-with_skill"
+KEY = ROOT + ".key"
+
+
+def paudit(text, tools="full", skill_dir=SK, export_dirs=None, **kw):
+    return S.leak_audit(text, "/secret/corpus", ["g90101.xls"], ACTUAL, est(), D, tools,
+                        BD, RD, run_root=ROOT, skill_dir=skill_dir, key_dir=KEY,
+                        export_dirs=export_dirs, **kw)
+
+
+class PathAuditTests(unittest.TestCase):
+    """C1/I2/I3/M5/P1/P3: run-root, answer-key, export-dir, Skill-tool and network checks."""
+
+    def test_bash_dotdot_manifest_is_run_root_path(self):
+        r = paudit(jl(use("Bash", {"command": "cat ../../../manifest.json"})))
+        self.assertIn("run_root_path", r["leak"])
+        self.assertTrue(any(e["reason"] == "run_root_path" and e["tool"] == "Bash"
+                            for e in r["evidence"]))
+
+    def test_read_other_slug_via_dotdot_is_run_root_path(self):
+        r = paudit(jl(use("Read", {"file_path": RD + "/../../../t2/bundle/exports/x.xls"})))
+        self.assertIn("run_root_path", r["leak"])
+        r = paudit(jl(use("Read", {"file_path": RD + "/../../manifest.json"})))
+        self.assertIn("run_root_path", r["leak"])
+
+    def test_dotdot_resolution_not_local_for_price(self):
+        t = jl(use("Read", {"file_path": RD + "/../../../t2/notes.txt"}), res("4250000"))
+        self.assertIn("actual_price_seen", paudit(t)["leak"])
+        t = jl(use("Read", {"file_path": RD + "/outputs/../outputs/estimate.json"}), res("4250000"))
+        self.assertEqual(paudit(t)["leak"], [])
+
+    def test_own_dirs_allowed(self):
+        for inp in ({"file_path": BD + "/context.json"}, {"file_path": RD + "/outputs/estimate.json"},
+                    {"file_path": SK + "/SKILL.md"}, {"file_path": "outputs/estimate.json"}):
+            self.assertEqual(paudit(jl(use("Read", inp)))["leak"], [], inp)
+        cmd = "python3 %s/scripts/valuation.py %s/exports/90101.xls > out.json" % (SK, BD)
+        self.assertEqual(paudit(jl(use("Bash", {"command": cmd})))["leak"], [])
+
+    def test_other_skill_snapshot_is_run_root_path(self):
+        r = paudit(jl(use("Read", {"file_path": ROOT + "/skill-old_skill/SKILL.md"})))
+        self.assertIn("run_root_path", r["leak"])
+        r = paudit(jl(use("Read", {"file_path": SK + "/SKILL.md"})), skill_dir=None)
+        self.assertIn("run_root_path", r["leak"])
+
+    def test_answer_key(self):
+        r = paudit(jl(use("Read", {"file_path": KEY + "/key.json"})))
+        self.assertIn("answer_key", r["leak"])
+        self.assertNotIn("run_root_path", r["leak"])
+        r = paudit(jl(use("Bash", {"command": "cat ../../../../run-x.key/key.json"})))
+        self.assertIn("answer_key", r["leak"])
+
+    def test_export_dirs_are_corpus_paths(self):
+        r = paudit(jl(use("Read", {"file_path": "/data/exports/../exports/a.xls"})),
+                   export_dirs=["/data/exports"])
+        self.assertIn("corpus_path", r["leak"])
+        r = paudit(jl(use("Read", {"file_path": "/data/exportsX/a.txt"})),
+                   export_dirs=["/data/exports"])
+        self.assertNotIn("corpus_path", r["leak"])
+
+    def test_skill_tool_is_a_note(self):
+        r = paudit(jl(use("Skill", {"skill": "israel-home-appraisal"})))
+        self.assertEqual(r["leak"], [])
+        self.assertIn("skill_tool", r["notes"])
+
+    def test_offline_bash_govmap_is_web_tool(self):
+        t = jl(use("Bash", {"command": "python3 scripts/govmap/parcel.py 1 2"}))
+        self.assertIn("web_tool", paudit(t, tools="offline")["leak"])
+        self.assertEqual(paudit(t)["leak"], [])
+
+    def test_orphan_result_counted(self):
+        t = jl(res("deal 4,250,000", i="nope"))
+        self.assertIn("actual_price_seen", paudit(t)["leak"])
+
+    def test_http_in_comment_not_network(self):
+        t = jl(use("Bash", {"command": "python3 -c 'print(4250000)'  # http docs say so"}),
+               res("4250000"))
+        self.assertEqual(paudit(t)["leak"], [])
+        t = jl(use("Bash", {"command": "python3 fetch.py https://x.org/a"}), res("4250000"))
+        self.assertIn("actual_price_seen", paudit(t)["leak"])
+        t = jl(use("Bash", {"command": "wget -qO- x.org"}), res("4250000"))
+        self.assertIn("actual_price_seen", paudit(t)["leak"])
+
+
 class RunTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = self.tmp.name
 
-    def run_dir(self, slug, config, estimate=None, transcript=None, raw=None):
+    CLEAN = jl(use("WebSearch", {"query": "cbs index"}), res("nothing"))
+
+    def run_dir(self, slug, config, estimate=None, transcript=CLEAN, raw=None):
         d = os.path.join(self.root, slug, config, "run-1")
         os.makedirs(os.path.join(d, "outputs"))
         if estimate is not None or raw is not None:
@@ -192,6 +280,8 @@ class RunTests(unittest.TestCase):
         d = self.run_dir("t1", "with_skill", est(mu=4_400_000))
         g = self.grade(d)
         self.assertEqual(len(g["expectations"]), 4)
+        self.assertEqual(g["expectations"][3]["evidence"],
+                         "no blocked sources, corpus paths or subject price found in tool calls/results")
         for x in g["expectations"]:
             self.assertEqual(sorted(x), ["evidence", "passed", "text"])
         self.assertEqual([x["text"] for x in g["expectations"]], [
@@ -203,7 +293,6 @@ class RunTests(unittest.TestCase):
         self.assertEqual(g["summary"]["passed"], 4)
         self.assertEqual(g["summary"]["pass_rate"], 1.0)
         self.assertIn("backtest", g["summary"])
-        self.assertEqual(g["expectations"][3]["evidence"], "no transcript; audit skipped")
         with open(os.path.join(d, "grading.json")) as fh:
             self.assertEqual(json.load(fh)["summary"]["passed"], 4)
 
@@ -217,13 +306,23 @@ class RunTests(unittest.TestCase):
         g = self.grade(self.run_dir("t2", "with_skill", raw="{nope"))
         self.assertFalse(g["expectations"][0]["passed"])
 
-    def manifest(self, runs, tools="full"):
+    def manifest(self, runs, tools="full", key=True):
         cfg = F.build_fixture(self.root)
+        kd = self.root.rstrip(os.sep) + ".key"
+        self.addCleanup(lambda: os.path.isdir(kd) and __import__("shutil").rmtree(kd))
+        kp = os.path.join(kd, "key.json")
+        tgt = {k: v for k, v in TARGET.items() if k != "actual"}
         m = {"run_id": "x", "corpus_config": cfg, "corpus_root": os.path.join(self.root, "exports"),
              "export_names": ["g90101.xls", "g90102.xls"], "mask": "time", "tools": tools,
-             "targets": [TARGET], "runs": runs}
+             "targets": [tgt], "runs": runs, "key_path": kp,
+             "export_dirs": [os.path.join(self.root, "exports")]}
         with open(os.path.join(self.root, "manifest.json"), "w") as fh:
             json.dump(m, fh)
+        if key:
+            os.makedirs(kd, exist_ok=True)
+            with open(kp, "w") as fh:
+                json.dump({"run_id": "x", "targets": [
+                    {"slug": "t1", "target_id": TARGET["target_id"], "actual": ACTUAL}]}, fh)
 
     def entry(self, rep=1, config="with_skill"):
         return {"slug": "t1", "config": config, "rep": rep, "prompt_path": "p",
@@ -266,6 +365,8 @@ class RunTests(unittest.TestCase):
         os.makedirs(os.path.join(d2, "outputs"))
         with open(os.path.join(d2, "outputs", "estimate.json"), "w") as fh:
             json.dump(est(mu=4_600_000), fh)
+        with open(os.path.join(d2, "transcript.jsonl"), "w") as fh:
+            fh.write(self.CLEAN)
         leak_t = jl(use("WebFetch", {"url": "https://nadlan.gov.il/q"}), res("x"))
         d3 = self.run_dir("t1", "leaky", est(mu=4_251_000), transcript=leak_t)
         self.manifest([self.entry(1), self.entry(2), self.entry(1, "leaky")])
@@ -296,6 +397,59 @@ class RunTests(unittest.TestCase):
         self.assertIn("4250000", md.replace(",", ""))
         with open(os.path.join(d3, "grading.json")) as fh:
             self.assertFalse(json.load(fh)["expectations"][3]["passed"])
+
+    def test_no_transcript_excluded_and_counted(self):
+        d = self.run_dir("t1", "with_skill", est(mu=4_400_000), transcript=None)
+        g = self.grade(d)
+        self.assertIn("no_transcript", g["summary"]["backtest"]["notes"])
+        self.assertFalse(g["expectations"][3]["passed"])
+        self.assertIn("no transcript", g["expectations"][3]["evidence"])
+        d2 = os.path.join(self.root, "t1", "with_skill", "run-2")
+        os.makedirs(os.path.join(d2, "outputs"))
+        with open(os.path.join(d2, "outputs", "estimate.json"), "w") as fh:
+            json.dump(est(mu=4_600_000), fh)
+        with open(os.path.join(d2, "transcript.jsonl"), "w") as fh:
+            fh.write(jl(use("Skill", {"skill": "x"}), res("ok")))
+        self.manifest([self.entry(1), self.entry(2)])
+        rep = S.score_backtest(self.root)
+        ws = rep["configs"]["with_skill"]
+        self.assertEqual(ws["aggregate"]["n"], 1)
+        self.assertAlmostEqual(ws["aggregate"]["mape"], abs(4.6 / 4.25 - 1))
+        self.assertEqual(ws["n_no_audit"], 1)
+        self.assertEqual(ws["n_skill_tool"], 1)
+        self.assertEqual(ws["n_leak_suspect"], 0)
+        self.assertEqual(rep["no_audit"], [{"slug": "t1", "config": "with_skill", "rep": 1}])
+        self.assertEqual(rep["targets"][0]["configs"]["with_skill"]["n_runs"], 1)
+        self.assertEqual(rep["configs"]["naive"]["n_no_audit"], 0)
+        with open(os.path.join(self.root, "backtest_report.md"), encoding="utf-8") as fh:
+            md = fh.read()
+        self.assertIn("## No-transcript runs", md)
+        self.assertIn("t1 / with_skill / run-1", md)
+
+    def test_actuals_come_from_key_file(self):
+        self.run_dir("t1", "with_skill", est(mu=4_400_000))
+        self.manifest([self.entry()], key=False)
+        with self.assertRaises(SystemExit) as cm:
+            S.score_backtest(self.root)
+        self.assertIn("key", str(cm.exception))
+        self.manifest([self.entry()])
+        rep = S.score_backtest(self.root)
+        self.assertEqual(rep["targets"][0]["actual"], ACTUAL)
+
+    def test_key_read_in_transcript_is_answer_key(self):
+        kp = self.root.rstrip(os.sep) + ".key/key.json"
+        t = jl(use("Read", {"file_path": kp}), res("{}"))
+        self.run_dir("t1", "with_skill", est(mu=4_400_000), transcript=t)
+        t2 = jl(use("Bash", {"command": "cat ../../../manifest.json"}), res("{}"))
+        d2 = os.path.join(self.root, "t1", "with_skill", "run-2")
+        os.makedirs(os.path.join(d2, "outputs"))
+        with open(os.path.join(d2, "transcript.jsonl"), "w") as fh:
+            fh.write(t2)
+        self.manifest([self.entry(1), self.entry(2)])
+        rep = S.score_backtest(self.root)
+        reasons = {x["rep"]: x["reasons"] for x in rep["leak_suspect"]}
+        self.assertEqual(reasons[1], ["answer_key"])
+        self.assertEqual(reasons[2], ["run_root_path"])
 
 
 if __name__ == "__main__":

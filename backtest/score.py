@@ -5,10 +5,17 @@ Known limits of the audit and report:
   `leak_suspect` lists.
 - The actual price is matched only as plain digits ("5480000") or with thousands commas
   ("5,480,000"). Not matched: "5.48M", "5 480 000", Hebrew word forms (e.g. "5.48 \u05de\u05d9\u05dc\u05d9\u05d5\u05df").
-- actual_price_seen only counts results of web/MCP/fetch/browser tools, Bash commands using
-  govmap/curl/wget/http, and Read/Grep/Glob outside the bundle and run dirs. The agent's own
-  calculations, its outputs and the bundle are exempt.
+- actual_price_seen only counts results of web/MCP/fetch/browser tools, Bash commands with an
+  http:// or https:// URL or using curl/wget/govmap, Read/Grep/Glob not wholly inside the
+  bundle and run dirs, and orphan results with no matching tool call (fail closed). The agent's
+  own calculations, its outputs and the bundle are exempt.
 - The govmap tool-profile counter counts Bash commands only.
+- Path checks resolve path-like tokens (strings containing '/') of every tool input against
+  the run dir (the agent's cwd) and normalise `..`. `run_root_path` flags any path under the
+  run root other than this run's bundle, run dir and own skill snapshot; `answer_key` flags any
+  reference to `<RUN_ROOT>.key/`. A `cd` inside a Bash command is not followed.
+- A non-baseline run without a transcript is noted `no_transcript` and kept out of the
+  headline metrics (counted as `n_no_audit`).
 """
 import json
 import math
@@ -145,29 +152,87 @@ def _price_re(actual):
             re.compile(r"(?<![\d,])%s(?!\d|,\d)" % re.escape("{:,}".format(n)))]
 
 
+_DELIMS = r"\s'\"`;|&()<>=,"
+_SPLIT = re.compile("[%s]+" % _DELIMS)
+_NET_RE = re.compile(r"https?://|(?<![\w.-])(?:curl|wget)(?![\w.-])|govmap")
+
+
 def _forms(*paths):
+    """abspath(normpath) and realpath forms of the given dirs (None skipped)."""
     out = set()
     for p in paths:
         if p:
-            out.add(os.path.abspath(p))
+            p = os.path.expanduser(p)
+            out.add(os.path.normpath(os.path.abspath(p)))
             out.add(os.path.realpath(p))
     return out
 
 
 def _refs(s, forms):
-    return any(f in s for f in forms)
+    """True if any form occurs in s as a whole path component prefix."""
+    for f in forms:
+        if re.search(re.escape(f) + "(?![^/%s])" % _DELIMS, s):
+            return True
+    return False
 
 
-def _price_tool(name, inp, s, local):
+def _strings(x):
+    if isinstance(x, str):
+        yield x
+    elif isinstance(x, dict):
+        for v in x.values():
+            yield from _strings(v)
+    elif isinstance(x, list):
+        for v in x:
+            yield from _strings(v)
+
+
+def _tokens(inp):
+    for s in _strings(inp):
+        for tok in _SPLIT.split(s):
+            if tok:
+                yield tok
+
+
+def _resolve(tok, cwd):
+    """Normalised path for a token; relative tokens join cwd (the agent's run dir)."""
+    tok = os.path.expanduser(tok)
+    if not os.path.isabs(tok) and cwd:
+        tok = os.path.join(cwd, tok)
+    return os.path.normpath(tok)
+
+
+def _paths(inp, cwd):
+    """Path-like tokens (containing '/', not URLs) of a tool input, resolved."""
+    return [_resolve(t, cwd) for t in _tokens(inp) if "/" in t and "://" not in t]
+
+
+def _under(path, forms):
+    if not os.path.isabs(path):
+        return False
+    cands = {path, os.path.realpath(path)}
+    for c in cands:
+        for f in forms:
+            if c == f or c.startswith(f.rstrip(os.sep) + os.sep):
+                return True
+    return False
+
+
+def _local(paths, local):
+    """True only if the input names at least one path and every path is inside `local`."""
+    return bool(paths) and all(_under(p, local) for p in paths)
+
+
+def _price_tool(name, inp, paths, local):
     """True if a result of this tool call can show the outside world's data."""
     low = name.lower()
     if name in ("WebSearch", "WebFetch") or "mcp" in low or "fetch" in low or "browser" in low:
         return True
     if name == "Bash":
         cmd = str(inp.get("command", "")) if isinstance(inp, dict) else ""
-        return any(k in cmd for k in ("govmap", "curl", "wget", "http"))
+        return bool(_NET_RE.search(cmd))
     if name in ("Read", "Grep", "Glob"):
-        return not _refs(s, local)
+        return not _local(paths, local)
     return False
 
 
@@ -176,14 +241,25 @@ def _snip(text, i=0, n=120):
     return text[a:a + n]
 
 
+LEAK_ORDER = ["blocked_source", "corpus_path", "run_root_path", "answer_key", "actual_price_seen",
+              "self_reported_exposure", "web_tool"]
+
+
 def leak_audit(transcript_text, corpus_root, export_names, actual, estimate, valuation_date,
-               tools, bundle_dir=None, run_dir=None):
+               tools, bundle_dir=None, run_dir=None, run_root=None, skill_dir=None, key_dir=None,
+               export_dirs=None):
+    """Scan one run's transcript. Path tokens in tool inputs are resolved against run_dir
+    (the agent's cwd) and normalised, so `<run_dir>/../../x` is not local."""
     leak, notes, evidence = [], [], []
     profile = {"web_search": 0, "web_fetch": 0, "govmap": 0}
     uses, results, structured = _blocks(transcript_text or "")
     price_res = _price_re(actual)
     local = _forms(bundle_dir, run_dir)
-    corpus_forms = _forms(corpus_root)
+    own = _forms(bundle_dir, run_dir, skill_dir)
+    corpus_forms = _forms(corpus_root, *(export_dirs or []))
+    root_forms = _forms(run_root)
+    key_forms = _forms(key_dir)
+    cwd = os.path.normpath(os.path.abspath(run_dir)) if run_dir else None
     counted = {}
 
     def hit(reason, tool, snippet):
@@ -193,26 +269,47 @@ def leak_audit(transcript_text, corpus_root, export_names, actual, estimate, val
     for tid, name, inp in uses:
         s = json.dumps(inp, ensure_ascii=False) if inp is not None else ""
         hay = name + " " + s
+        paths = _paths(inp, cwd)
+        cmd = str(inp.get("command", "")) if name == "Bash" and isinstance(inp, dict) else ""
         if name == "WebSearch":
             profile["web_search"] += 1
         elif name == "WebFetch":
             profile["web_fetch"] += 1
-        elif name == "Bash" and isinstance(inp, dict) and "govmap" in str(inp.get("command", "")):
+        elif "govmap" in cmd:
             profile["govmap"] += 1
+        if name == "Skill":
+            notes.append("skill_tool")
         for b in BLOCKED:
             if b in hay:
                 hit("blocked_source", name, _snip(hay, hay.index(b)))
                 break
-        if _refs(s, corpus_forms) or (any(e and e in s for e in export_names)
-                                      and not _refs(s, local)):
+        corpus_hit = _refs(s, corpus_forms) or any(_under(p, corpus_forms) for p in paths)
+        if not corpus_hit:
+            for e in export_names or ():
+                if not e or e not in s:
+                    continue
+                named = [_resolve(t, cwd) for t in _tokens(inp) if e in t and "/" in t]
+                bare = any(e in t and "/" not in t for t in _tokens(inp))
+                if any(not _under(p, own) for p in named) or (bare and not _local(paths, own)):
+                    corpus_hit = True
+                    break
+        if corpus_hit:
             hit("corpus_path", name, _snip(s))
-        if tools == "offline" and name in ("WebSearch", "WebFetch"):
+        if root_forms:
+            for p in paths:
+                if _under(p, root_forms) and not _under(p, own):
+                    hit("run_root_path", name, p)
+                    break
+        if key_forms and (_refs(s, key_forms) or any(_under(p, key_forms) for p in paths)):
+            hit("answer_key", name, _snip(s))
+        if tools == "offline" and (name in ("WebSearch", "WebFetch") or "govmap" in cmd):
             hit("web_tool", name, _snip(s))
         if tid is not None:
-            counted[tid] = (name, _price_tool(name, inp, s, local))
+            counted[tid] = (name, _price_tool(name, inp, paths, local))
     if structured:
-        seen = [(counted[tid][0], t) for tid, t in results
-                if tid in counted and counted[tid][1]]
+        # an orphan result (no matching tool_use) is counted: fail closed
+        seen = [(counted.get(tid, ("unknown", True))[0], t) for tid, t in results
+                if counted.get(tid, ("unknown", True))[1]]
     else:
         seen = [("transcript", transcript_text or "")]
     for tool, t in seen:
@@ -231,8 +328,8 @@ def leak_audit(transcript_text, corpus_root, export_names, actual, estimate, val
     oy = e.get("orthophoto_year")
     if isinstance(oy, int) and not isinstance(oy, bool) and oy > int(valuation_date[:4]):
         notes.append("orthophoto_after_sale")
-    order = ["blocked_source", "corpus_path", "actual_price_seen", "self_reported_exposure", "web_tool"]
-    leak = sorted(set(leak), key=order.index)
+    leak = sorted(set(leak), key=LEAK_ORDER.index)
+    notes = list(dict.fromkeys(notes))
     return {"leak": leak, "notes": notes, "tool_profile": profile, "evidence": evidence}
 
 
@@ -247,7 +344,10 @@ def _read_transcript(run_dir):
     return None
 
 
-def grade_run(run_dir, target, corpus_root, export_names, tools, bundle_dir=None, baseline=False):
+def grade_run(run_dir, target, corpus_root, export_names, tools, bundle_dir=None, baseline=False,
+              run_root=None, skill_dir=None, key_dir=None, export_dirs=None):
+    """A non-baseline run without a transcript gets the note `no_transcript`, fails the
+    blindness expectation (it cannot be audited) and is left out of the headline metrics."""
     actual = target["actual"]
     obj, load_errs = est_mod.load_estimate(os.path.join(run_dir, "outputs", "estimate.json"))
     errs = load_errs if obj is None else est_mod.validate_estimate(obj, target["target_id"])
@@ -271,17 +371,22 @@ def grade_run(run_dir, target, corpus_root, export_names, tools, bundle_dir=None
         exps.append({"text": EXPECTATIONS[2], "passed": False, "evidence": why})
     text = _read_transcript(run_dir)
     audit = leak_audit(text or "", corpus_root, export_names, actual, obj if valid else None,
-                       target["sale_date"], tools, bundle_dir, run_dir)
+                       target["sale_date"], tools, bundle_dir, run_dir, run_root=run_root,
+                       skill_dir=skill_dir, key_dir=key_dir, export_dirs=export_dirs)
+    no_audit = text is None and not baseline
+    if no_audit:
+        audit["notes"].append("no_transcript")
     if audit["leak"]:
         ev = "leak: " + ", ".join(
             "%s (%s)" % (x["reason"], x["tool"]) for x in audit["evidence"])
     elif baseline:
         ev = "deterministic baseline; no transcript"
-    elif text is None:
-        ev = "no transcript; audit skipped"
+    elif no_audit:
+        ev = "no transcript; audit skipped (run excluded from the headline metrics)"
     else:
         ev = "no blocked sources, corpus paths or subject price found in tool calls/results"
-    exps.append({"text": EXPECTATIONS[3], "passed": not audit["leak"], "evidence": ev})
+    exps.append({"text": EXPECTATIONS[3], "passed": not audit["leak"] and not no_audit,
+                 "evidence": ev})
     passed = sum(1 for x in exps if x["passed"])
     grading = {
         "expectations": exps,
@@ -291,7 +396,8 @@ def grade_run(run_dir, target, corpus_root, export_names, tools, bundle_dir=None
                                  "leak": audit["leak"], "notes": audit["notes"],
                                  "tool_profile": audit["tool_profile"],
                                  "evidence": audit["evidence"],
-                                 "leak_suspect": bool(audit["leak"])}},
+                                 "leak_suspect": bool(audit["leak"]),
+                                 "no_audit": no_audit}},
     }
     os.makedirs(run_dir, exist_ok=True)
     with open(os.path.join(run_dir, "grading.json"), "w", encoding="utf-8") as fh:
@@ -322,19 +428,46 @@ def _agg_md(agg):
     return "| metric | value |\n|---|---|\n" + "\n".join("| %s | %s |" % r for r in rows) + "\n"
 
 
+def load_actuals(man):
+    """{slug: actual} from the answer key outside the run root (manifest `key_path`)."""
+    kp = man.get("key_path")
+    if not kp or not os.path.isfile(kp):
+        raise SystemExit("answer key not found (manifest key_path=%r); prepare writes it to "
+                         "<RUN_ROOT>.key/key.json" % (kp,))
+    with open(kp, encoding="utf-8") as fh:
+        key = json.load(fh)
+    return {t["slug"]: t["actual"] for t in key["targets"]}
+
+
+def _no_audit(r):
+    return "no_transcript" in (r.get("notes") or [])
+
+
 def score_backtest(run_root):
     with open(os.path.join(run_root, "manifest.json"), encoding="utf-8") as fh:
         man = json.load(fh)
+    actuals = load_actuals(man)
+    missing = [t["slug"] for t in man["targets"] if t["slug"] not in actuals]
+    if missing:
+        raise SystemExit("answer key has no actual for: %s" % ", ".join(missing))
+    man["targets"] = [dict(t, actual=actuals[t["slug"]]) for t in man["targets"]]
     targets = {t["slug"]: t for t in man["targets"]}
     run_root = os.path.abspath(run_root)
     root, names, tools = man["corpus_root"], man["export_names"], man["tools"]
+    key_dir = os.path.dirname(os.path.abspath(man["key_path"]))
+    export_dirs = man.get("export_dirs") or []
     recs = []
 
-    def add(slug, config, rep, run_dir, baseline=False):
+    def add(slug, config, rep, run_dir, baseline=False, bundle_dir=None, skill_dir=None):
         t = targets[slug]
+        if skill_dir is None and not baseline:
+            sd = os.path.join(run_root, "skill-" + config)
+            skill_dir = sd if os.path.isdir(sd) else None
         try:
             g = grade_run(run_dir, t, root, names, tools,
-                          bundle_dir=os.path.join(run_root, slug, "bundle"), baseline=baseline)
+                          bundle_dir=bundle_dir or os.path.join(run_root, slug, "bundle"),
+                          baseline=baseline, run_root=run_root, skill_dir=skill_dir,
+                          key_dir=key_dir, export_dirs=export_dirs)
         except Exception as exc:  # one bad run must not stop the scoring
             recs.append({"slug": slug, "config": config, "rep": rep, "run_dir": run_dir,
                          "valid": False, "mu": None, "actual": t["actual"], "leak": [], "notes": [],
@@ -351,7 +484,8 @@ def score_backtest(run_root):
                      "metrics": dict(m, mu=b["mu"], actual=t["actual"]) if m else None})
 
     for r in man["runs"]:
-        add(r["slug"], r["config"], r["rep"], r["run_dir"])
+        add(r["slug"], r["config"], r["rep"], r["run_dir"], bundle_dir=r.get("bundle_dir"),
+            skill_dir=r.get("skill_dir"))
     corpus = corpus_mod.load_corpus(man["corpus_config"])
     for t in man["targets"]:
         d = os.path.join(run_root, t["slug"], "naive", "run-1")
@@ -384,12 +518,14 @@ def score_backtest(run_root):
     out_cfg = {}
     for c in configs:
         rs = [r for r in recs if r["config"] == c]
-        good = [r["metrics"] for r in rs if r["valid"] and not r["leak"]]
+        good = [r["metrics"] for r in rs if r["valid"] and not r["leak"] and not _no_audit(r)]
         exposed = [r["metrics"] for r in rs if r["valid"] and r["leak"]]
         out_cfg[c] = {
             "aggregate": aggregate(good), "exposed": aggregate(exposed),
             "n_runs": len(rs), "n_failed": sum(1 for r in rs if not r["valid"]),
             "n_leak_suspect": sum(1 for r in rs if r["leak"]),
+            "n_no_audit": sum(1 for r in rs if _no_audit(r)),
+            "n_skill_tool": sum(1 for r in rs if "skill_tool" in r["notes"]),
             "n_future_index": sum(1 for r in rs if "future_index" in r["notes"]),
             "n_orthophoto_after_sale": sum(1 for r in rs if "orthophoto_after_sale" in r["notes"]),
         }
@@ -399,7 +535,7 @@ def score_backtest(run_root):
                "actual": t["actual"], "configs": {}}
         for c in configs:
             mus = [r["mu"] for r in recs if r["slug"] == t["slug"] and r["config"] == c
-                   and r["valid"] and not r["leak"]]
+                   and r["valid"] and not r["leak"] and not _no_audit(r)]
             mu = sum(mus) / len(mus) if mus else None
             row["configs"][c] = {"mu": mu, "err_pct": (mu / t["actual"] - 1) if mu else None,
                                  "n_runs": len(mus)}
@@ -409,6 +545,8 @@ def score_backtest(run_root):
         "configs": out_cfg, "targets": rows,
         "leak_suspect": [{"slug": r["slug"], "config": r["config"], "rep": r["rep"],
                           "reasons": r["leak"]} for r in recs if r["leak"]],
+        "no_audit": [{"slug": r["slug"], "config": r["config"], "rep": r["rep"]}
+                     for r in recs if _no_audit(r)],
         "failed": [{"slug": r["slug"], "config": r["config"], "rep": r["rep"],
                     "reasons": r["estimate_errors"]} for r in recs if not r["valid"]],
         "runs": [{k: r[k] for k in ("slug", "config", "rep", "valid", "mu", "leak", "notes",
@@ -426,9 +564,10 @@ def _markdown(rep, configs):
     for c in configs:
         a = rep["configs"][c]
         L += ["## %s" % c, "",
-              "runs %d, failed %d, leak-suspect %d, future_index notes %d, orthophoto-after-sale notes %d"
-              % (a["n_runs"], a["n_failed"], a["n_leak_suspect"], a["n_future_index"],
-                 a["n_orthophoto_after_sale"]), "",
+              "runs %d, failed %d, leak-suspect %d, no-transcript (not audited) %d, Skill-tool %d, "
+              "future_index notes %d, orthophoto-after-sale notes %d"
+              % (a["n_runs"], a["n_failed"], a["n_leak_suspect"], a["n_no_audit"], a["n_skill_tool"],
+                 a["n_future_index"], a["n_orthophoto_after_sale"]), "",
               _agg_md(a["aggregate"])]
         if a["exposed"]["n"]:
             L += ["Exposed runs (leak-suspect, excluded from the table above):", "", _agg_md(a["exposed"])]
@@ -449,6 +588,9 @@ def _markdown(rep, configs):
     L += ["", "## Leak-suspect runs", ""]
     L += ["- %s / %s / run-%s: %s" % (x["slug"], x["config"], x["rep"], ", ".join(x["reasons"]))
           for x in rep["leak_suspect"]] or ["none"]
+    L += ["", "## No-transcript runs (not audited, excluded from the headline)", ""]
+    L += ["- %s / %s / run-%s" % (x["slug"], x["config"], x["rep"])
+          for x in rep["no_audit"]] or ["none"]
     L += ["", "## Failed runs", ""]
     L += ["- %s / %s / run-%s: %s" % (x["slug"], x["config"], x["rep"], "; ".join(x["reasons"]))
           for x in rep["failed"]] or ["none"]

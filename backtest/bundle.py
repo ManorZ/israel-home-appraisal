@@ -60,7 +60,9 @@ def _write_json(path, obj):
 
 
 def build_bundle(corpus, target, out_dir, mode="past", tools="full", skill_path=None,
-                 output_path=None):
+                 output_path=None, write_prompt=True):
+    """write_prompt=False (used by `prepare`) leaves no prompt.md in the bundle: the per-run
+    prompts are authoritative."""
     _tools_rules(tools, "")  # validate early
     out_dir = os.path.abspath(out_dir)
     os.makedirs(os.path.join(out_dir, "exports"), exist_ok=True)
@@ -106,6 +108,7 @@ def build_bundle(corpus, target, out_dir, mode="past", tools="full", skill_path=
         "gush_scope_confirmed": True, "proxies_role": "trend_proxy",
         "dwelling_count_source": "context.geometry or registry part_sold",
         "tools": tools, "skip_phase8": True})
-    with open(os.path.join(out_dir, "prompt.md"), "w", encoding="utf-8") as fh:
-        fh.write(render_prompt(out_dir, target, tools, skill_path, output_path))
+    if write_prompt:
+        with open(os.path.join(out_dir, "prompt.md"), "w", encoding="utf-8") as fh:
+            fh.write(render_prompt(out_dir, target, tools, skill_path, output_path))
     return out_dir

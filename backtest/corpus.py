@@ -50,6 +50,7 @@ def load_corpus(path):
     return {
         "root": root,
         "config_path": path,
+        "export_files": sorted(set(os.path.abspath(f) for f in files)),
         "markets": markets,
         "rows": rows,
         "caps": {int(y): float(v) for y, v in cfg.get("caps", {}).items()},

@@ -33,7 +33,10 @@ class Base(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.cfg = F.build_fixture(self.tmp.name)
-        self.out = os.path.join(self.tmp.name, "run-x")
+        # the run root must live outside the corpus root (prepare refuses otherwise)
+        self.otmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.otmp.cleanup)
+        self.out = os.path.join(self.otmp.name, "run-x")
         self._d = mock.patch.object(CLI, "is_dirty", return_value=False)
         self._d.start()
         self.addCleanup(self._d.stop)
@@ -71,7 +74,7 @@ class PrepareTests(Base):
             s = r["slug"]
             base = os.path.join(self.out, s)
             self.assertTrue(os.path.isfile(os.path.join(base, "eval_metadata.json")))
-            self.assertTrue(os.path.isfile(os.path.join(base, "bundle", "prompt.md")))
+            self.assertFalse(os.path.exists(os.path.join(base, "bundle", "prompt.md")))
             self.assertTrue(os.path.isdir(os.path.join(base, "with_skill", "run-1", "outputs")))
             self.assertEqual(r["run_dir"], os.path.join(base, "with_skill", "run-1"))
             self.assertTrue(os.path.isfile(r["prompt_path"]))
@@ -109,6 +112,46 @@ class PrepareTests(Base):
         self.assertTrue(os.path.isfile(os.path.join(self.out, "skill-old_skill", "SKILL.md")))
 
 
+class KeyTests(Base):
+    def test_manifest_has_no_actual_and_key_is_outside_root(self):
+        rc, _ = self.prepare("--yes")
+        self.assertEqual(rc, 0)
+        m = self.manifest()
+        for t in m["targets"]:
+            self.assertNotIn("actual", t)
+        kp = m["key_path"]
+        self.assertTrue(os.path.isabs(kp))
+        self.assertEqual(kp, self.out + ".key" + os.sep + "key.json")
+        self.assertFalse(kp.startswith(self.out + os.sep))
+        with open(kp) as fh:
+            key = json.load(fh)
+        self.assertEqual(key["run_id"], "run-x")
+        self.assertEqual([k["slug"] for k in key["targets"]], [t["slug"] for t in m["targets"]])
+        self.assertEqual({k["target_id"] for k in key["targets"]},
+                         {t["target_id"] for t in m["targets"]})
+        for k in key["targets"]:
+            self.assertIsInstance(k["actual"], float)
+            self.assertGreater(k["actual"], 0)
+        for name in ("manifest.json", "workflow_args.json"):
+            with open(os.path.join(self.out, name)) as fh:
+                self.assertNotIn('"actual"', fh.read())
+        self.assertEqual(m["export_dirs"], [os.path.join(self.tmp.name, "exports")])
+        for r in m["runs"]:
+            self.assertEqual(r["bundle_dir"], os.path.join(self.out, r["slug"], "bundle"))
+            self.assertEqual(r["skill_dir"], os.path.join(self.out, "skill-with_skill"))
+
+    def test_without_skill_run_has_no_skill_dir(self):
+        self.prepare("--yes", "--configs", "without_skill")
+        for r in self.manifest()["runs"]:
+            self.assertIsNone(r["skill_dir"])
+
+    def test_snapshot_excludes_nadlan(self):
+        self.prepare("--yes")
+        snap = os.path.join(self.out, "skill-with_skill")
+        self.assertTrue(os.path.isdir(os.path.join(snap, "scripts", "govmap")))
+        self.assertFalse(os.path.exists(os.path.join(snap, "scripts", "nadlan")))
+
+
 class GuardTests(Base):
     def test_dirty_skill_refused_unless_allowed(self):
         with mock.patch.object(CLI, "is_dirty", return_value=True):
@@ -125,19 +168,55 @@ class GuardTests(Base):
         rc, _ = self.prepare("--yes")
         self.assertEqual(rc, 2)
         self.assertTrue(os.path.exists(stale))
+        open(os.path.join(self.out, "manifest.json"), "w").close()
         rc, _ = self.prepare("--yes", "--force")
         self.assertEqual(rc, 0)
         self.assertFalse(os.path.exists(stale))
+
+    def test_force_refuses_without_manifest(self):
+        os.makedirs(self.out)
+        keep = os.path.join(self.out, "precious.txt")
+        open(keep, "w").close()
+        rc, _ = self.prepare("--yes", "--force")
+        self.assertEqual(rc, 2)
+        self.assertTrue(os.path.exists(keep))
+
+    def test_out_inside_corpus_root_or_export_dir_refused(self):
+        for out in (os.path.join(self.tmp.name, "runs", "r1"),
+                    os.path.join(self.tmp.name, "exports", "r2")):
+            rc, _ = cli("prepare", "--corpus", self.cfg, "--out", out, "--n", "2", "--yes")
+            self.assertEqual(rc, 2, out)
+            self.assertFalse(os.path.exists(out))
+            rc, _ = cli("prepare", "--corpus", self.cfg, "--out", out, "--n", "2")
+            self.assertEqual(rc, 2, out)
+
+    def test_corpus_inside_out_refused(self):
+        # dry run only (no --yes): nothing is ever written or deleted
+        inner = os.path.join(self.otmp.name, "c")
+        os.makedirs(inner)
+        cfg = F.build_fixture(inner)
+        rc, _ = cli("prepare", "--corpus", cfg, "--out", self.otmp.name, "--n", "2")
+        self.assertEqual(rc, 2)
+        self.assertTrue(os.path.isfile(cfg))
+
+    def test_dry_run_warns_when_out_nonempty(self):
+        os.makedirs(self.out)
+        open(os.path.join(self.out, "x"), "w").close()
+        rc, out = self.prepare()
+        self.assertEqual(rc, 3)
+        self.assertIn("not empty", out)
 
 
 class ScoreTests(Base):
     def test_score_end_to_end_with_fake_runs(self):
         self.prepare("--yes")
         m = self.manifest()
+        with open(m["key_path"]) as fh:
+            actual = {k["slug"]: k["actual"] for k in json.load(fh)["targets"]}
         for r in m["runs"]:
             t = [x for x in m["targets"] if x["slug"] == r["slug"]][0]
             from test_backtest_score import est
-            e = est(mu=t["actual"])
+            e = est(mu=actual[t["slug"]])
             e["target_id"] = t["target_id"]
             e["valuation_date"] = t["sale_date"]
             with open(r["output_path"], "w") as fh:
@@ -204,7 +283,9 @@ class CompareRunsTests(Base):
         targets = [{"target_id": s, "slug": s, "sale_date": "2026-01-01", "actual": 100.0,
                     "configs": {"A": {}, "naive": {"mu": 150.0, "err_pct": 0.5, "n_runs": 1}}}
                    for s in ("t1", "t2")]
-        runs = [run("t1", "A", 110.0), run("t1", "A", 130.0),
+        noaudit = run("t1", "A", 900.0)
+        noaudit["notes"] = ["no_transcript"]
+        runs = [run("t1", "A", 110.0), run("t1", "A", 130.0), noaudit,
                 run("t1", "A", 500.0, valid=False), run("t1", "A", 900.0, leak=["blocked_source"]),
                 run("t2", "A", 100.0)]
         os.makedirs(self.out)
