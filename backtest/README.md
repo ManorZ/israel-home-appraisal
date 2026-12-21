@@ -14,6 +14,8 @@ and all outputs live outside the repo tree (for example
 1. **Corpus config** (JSON next to your exports; see `corpus.example.json`).
 2. **Prepare**
    `python3 -m backtest prepare --corpus PATH --out RUN_ROOT [--n 6] [--since DATE] [--market ID] [--mask past|loo] [--tools full|offline] [--configs with_skill[,old_skill,without_skill]] [--baseline-ref REF] [--reps 1] [--parallel 3] [--run-id ID] [--yes]`
+   `with_skill` is the committed HEAD (`git archive`); prepare refuses uncommitted changes in
+   SKILL.md/references/scripts unless `--allow-dirty`. A non-empty RUN_ROOT is refused unless `--force`.
    Without `--yes` it prints `agents = N x configs x reps = K` and the token estimate, writes
    nothing and exits 3. With `--yes` it writes, under RUN_ROOT: skill snapshots
    (`skill-with_skill/` from `git archive HEAD`, `skill-old_skill/` from `--baseline-ref`),

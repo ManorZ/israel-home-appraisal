@@ -4,6 +4,7 @@ import io
 import json
 import math
 import os
+import shutil
 import statistics
 import subprocess
 import sys
@@ -30,6 +31,12 @@ def snapshot_skill(ref, dest):
             tf.extractall(dest)
 
 
+def is_dirty():
+    p = subprocess.run(["git", "-C", REPO_ROOT, "status", "--porcelain", "--", *SKILL_PATHS],
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return bool(p.stdout.strip())
+
+
 def _write_json(path, obj):
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(obj, fh, ensure_ascii=False, indent=2)
@@ -42,6 +49,16 @@ def cmd_prepare(a):
             raise SystemExit("unknown config %r (expected %s)" % (c, ", ".join(CONFIGS)))
     if "old_skill" in configs and not a.baseline_ref:
         raise SystemExit("config old_skill needs --baseline-ref REF")
+    root = os.path.abspath(a.out)
+    if "with_skill" in configs and is_dirty():
+        if not a.allow_dirty:
+            print("error: SKILL.md/references/scripts have uncommitted changes; with_skill snapshots "
+                  "committed HEAD. Commit them or pass --allow-dirty.", file=sys.stderr)
+            return 2
+        print("warning: uncommitted skill changes are NOT in the with_skill snapshot (HEAD)")
+    if os.path.isdir(root) and os.listdir(root) and not a.force and a.yes:
+        print("error: %s is not empty; pass --force to delete its contents" % root, file=sys.stderr)
+        return 2
     corpus = C.load_corpus(a.corpus)
     targets = T.select_targets(corpus, a.n, since=a.since, market=a.market)
     k = len(targets) * len(configs) * a.reps
@@ -53,7 +70,10 @@ def cmd_prepare(a):
         return 3
     if not targets:
         raise SystemExit("no targets selected")
-    root = os.path.abspath(a.out)
+    if os.path.isdir(root) and a.force:
+        for name in os.listdir(root):
+            q = os.path.join(root, name)
+            shutil.rmtree(q) if os.path.isdir(q) and not os.path.islink(q) else os.remove(q)
     os.makedirs(root, exist_ok=True)
     snaps = {}
     if "with_skill" in configs:
@@ -142,9 +162,10 @@ def _config_errors(rep, config):
     """{slug: mean |log_err|} over the config's scored (valid, non-leak) runs."""
     actual = {t["slug"]: t["actual"] for t in rep["targets"]}
     per = {}
-    if rep.get("runs"):
-        for r in rep["runs"]:
-            if r["config"] == config and r["valid"] and not r["leak"] and r.get("mu"):
+    runs = [r for r in rep.get("runs") or [] if r["config"] == config]
+    if runs:
+        for r in runs:
+            if r["valid"] and not r["leak"] and r.get("mu"):
                 per.setdefault(r["slug"], []).append(abs(math.log(r["mu"] / actual[r["slug"]])))
     else:
         for t in rep["targets"]:
@@ -197,6 +218,8 @@ def main(argv=None):
     s.add_argument("--reps", type=int, default=1)
     s.add_argument("--parallel", type=int, default=3)
     s.add_argument("--yes", action="store_true")
+    s.add_argument("--allow-dirty", action="store_true")
+    s.add_argument("--force", action="store_true")
     s.set_defaults(fn=cmd_prepare)
     s = sub.add_parser("run")
     s.add_argument("--manifest", required=True)

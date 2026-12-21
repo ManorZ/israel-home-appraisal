@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from contextlib import redirect_stdout
 
 import backtest_fixture as F
@@ -33,6 +34,9 @@ class Base(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.cfg = F.build_fixture(self.tmp.name)
         self.out = os.path.join(self.tmp.name, "run-x")
+        self._d = mock.patch.object(CLI, "is_dirty", return_value=False)
+        self._d.start()
+        self.addCleanup(self._d.stop)
 
     def prepare(self, *extra):
         return cli("prepare", "--corpus", self.cfg, "--out", self.out, "--n", "2", *extra)
@@ -105,6 +109,27 @@ class PrepareTests(Base):
         self.assertTrue(os.path.isfile(os.path.join(self.out, "skill-old_skill", "SKILL.md")))
 
 
+class GuardTests(Base):
+    def test_dirty_skill_refused_unless_allowed(self):
+        with mock.patch.object(CLI, "is_dirty", return_value=True):
+            rc, _ = self.prepare("--yes")
+            self.assertEqual(rc, 2)
+            self.assertFalse(os.path.exists(self.out))
+            rc, _ = self.prepare("--yes", "--allow-dirty")
+            self.assertEqual(rc, 0)
+
+    def test_nonempty_root_refused_unless_force(self):
+        os.makedirs(self.out)
+        stale = os.path.join(self.out, "stale.txt")
+        open(stale, "w").close()
+        rc, _ = self.prepare("--yes")
+        self.assertEqual(rc, 2)
+        self.assertTrue(os.path.exists(stale))
+        rc, _ = self.prepare("--yes", "--force")
+        self.assertEqual(rc, 0)
+        self.assertFalse(os.path.exists(stale))
+
+
 class ScoreTests(Base):
     def test_score_end_to_end_with_fake_runs(self):
         self.prepare("--yes")
@@ -171,6 +196,32 @@ class CompareTests(Base):
         self.assertIn("ties", out)
 
 
+class CompareRunsTests(Base):
+    def test_runs_path_exclusions_mean_and_fallback(self):
+        def run(slug, cfg, mu, valid=True, leak=()):
+            return {"slug": slug, "config": cfg, "rep": 1, "valid": valid, "mu": mu,
+                    "leak": list(leak), "notes": [], "tool_profile": {}}
+        targets = [{"target_id": s, "slug": s, "sale_date": "2026-01-01", "actual": 100.0,
+                    "configs": {"A": {}, "naive": {"mu": 150.0, "err_pct": 0.5, "n_runs": 1}}}
+                   for s in ("t1", "t2")]
+        runs = [run("t1", "A", 110.0), run("t1", "A", 130.0),
+                run("t1", "A", 500.0, valid=False), run("t1", "A", 900.0, leak=["blocked_source"]),
+                run("t2", "A", 100.0)]
+        os.makedirs(self.out)
+        with open(os.path.join(self.out, "backtest_report.json"), "w") as fh:
+            json.dump({"targets": targets, "runs": runs, "configs": {}}, fh)
+        import argparse
+        ns = argparse.Namespace(run_root=self.out, a="A", b="naive")
+        ea = CLI._config_errors(json.load(open(os.path.join(self.out, "backtest_report.json"))), "A")
+        import math
+        self.assertAlmostEqual(ea["t1"], (math.log(1.1) + math.log(1.3)) / 2)
+        self.assertAlmostEqual(ea["t2"], 0.0)
+        eb = CLI._config_errors(json.load(open(os.path.join(self.out, "backtest_report.json"))), "naive")
+        self.assertAlmostEqual(eb["t1"], math.log(1.5))
+        rc, out = cli("compare", "--run-root", self.out, "--a", "A", "--b", "naive")
+        self.assertIn("wins 2", out)
+
+
 class RunnerTests(Base):
     def test_claude_cli_runner_with_fake_binary(self):
         self.prepare("--yes")
@@ -212,6 +263,30 @@ class RunnerTests(Base):
             run_cli.run_one(run, "/bundle", None, "full", to)
             with open(os.path.join(d, "timing.json")) as fh:
                 self.assertIn("error", json.load(fh))
+
+    def test_timeout_kills_process_group(self):
+        d = os.path.join(self.tmp.name, "pgrun")
+        os.makedirs(d)
+        pidf = os.path.join(self.tmp.name, "child.pid")
+        fake = os.path.join(self.tmp.name, "f3.py")
+        with open(fake, "w") as fh:
+            fh.write("#!%s\nimport subprocess, sys, time\n"
+                     "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+                     "open(%r, 'w').write(str(c.pid))\ntime.sleep(30)\n" % (sys.executable, pidf))
+        os.chmod(fake, 0o755)
+        os.environ["BACKTEST_CLAUDE_BIN"] = fake
+        self.addCleanup(os.environ.pop, "BACKTEST_CLAUDE_BIN", None)
+        run_cli.run_one({"run_dir": d, "prompt_text": "x"}, "/b", None, "full", 2)
+        import time
+        pid = int(open(pidf).read())
+        for _ in range(20):
+            try:
+                os.kill(pid, 0)
+            except OSError:
+                break
+            time.sleep(0.1)
+        else:
+            self.fail("grandchild survived")
 
     def test_disallowed_lists(self):
         self.assertIn("WebSearch", run_cli.disallowed("offline"))
