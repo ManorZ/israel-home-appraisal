@@ -58,6 +58,7 @@ Every external call implements a uniform envelope:
   }
   ```
 - **Critical rule:** Never filter by `settlement_label_raw` during extraction. Query strictly by `gush` number.
+- **Export format:** the secapp `.xls` download is usually an HTML table (UTF-8 with BOM), not a spreadsheet: parse it as HTML (one header row, then 10 cells per row in the order `גוש חלקה`, `יום מכירה`, `תמורה מוצהרת בש"ח`, `שווי מכירה בש"ח`, `מהות`, `חלק נמכר`, `ישוב`, `שנת בניה`, `שטח`, `חדרים`). The key cell reads `GGGGGG-PPPP-SSS-SS` → `gush`, `parcel`, `sub_parcel` (zero-padded; the 2-digit suffix stays only in `gush_raw`); dates are `dd/mm/yyyy`, money has thousands commas, empty numeric cells read as 0. Use a spreadsheet reader only when the file really is `.xls`/`.xlsx`.
 - **Future MCP/API hook:** Automated scraper/MCP wrapper for `secapp.taxes.gov.il` (respecting rate limits & terms) or pre-downloaded local Parquet/CSV archive.
 
 ### 1.3 `fetch_parcel_geometry` (Required for Houses/Duplexes/Plots)
@@ -88,11 +89,12 @@ Every external call implements a uniform envelope:
     "vat_rate": 0.0,
     "vat_effective_date": "YYYY-MM-DD",
     "mas_shevach_single_home_caps": {
-      "YYYY": { "ceiling_nis": 0, "source_url": "" }
+      "YYYY": { "ceiling_nis": 0, "source_url": "", "export_confirmed": false }
     }
   }
   ```
 - **Manual / Web hook:** Search official Israeli Tax Authority / Kol Zchut publications for the relevant years; store exact citation URLs.
+- **Export cross-check:** set `export_confirmed` to true when two or more export rows of that year share one `sale_value` within 1,000 NIS of `ceiling_nis` (SKILL.md Phase 3); otherwise re-check the source before the cap-split detector relies on it.
 
 ### 1.5 `fetch_cbs_index`
 - **Input:** `{ district: string, start_month: "YYYY-MM", end_month: "YYYY-MM" }`
@@ -100,7 +102,7 @@ Every external call implements a uniform envelope:
   ```json
   {
     "series_national": [{ "period": "YYYY-MM", "index": 0.0, "provisional": false }],
-    "series_district": [{ "period": "YYYY-MM", "index": 0.0, "provisional": false }],
+    "series_district": [{ "period": "YYYY-MM", "index": 0.0, "provisional": false, "chain_linked": false }],
     "peak_period_national": "YYYY-MM",
     "peak_period_district": "YYYY-MM",
     "pct_from_peak_national": 0.0,
@@ -110,6 +112,9 @@ Every external call implements a uniform envelope:
   }
   ```
 - **Critical rule:** Store the **full period-by-period series** covering every comparable transaction date so M1/M2 compute exact `r_time(t_comp -> t_latest) = index(t_latest) / index(t_comp) - 1` (never flat per-year haircuts). Track national and district peaks separately.
+- **CBS API (preferred; verify live, endpoints and series codes can change):** `https://api.cbs.gov.il/index/data/price?id=<code>&format=json&download=false&startPeriod=MM-YYYY&endPeriod=MM-YYYY&PageSize=1000`. Find the codes in the catalog (`https://api.cbs.gov.il/index/catalog/chapter?id=aa`, then its subject ids): one national housing price series and six district series (`ירושלים`, `צפון`, `חיפה`, `מרכז`, `תל אביב`, `דרום`). Check the response shape before parsing (when last checked, values sat under `month[0].date[]` as `year`, `month`, `currBase.value`). Fall back to web search or a user-downloaded series file when the API is unreachable.
+- **Chain-linking:** district series start later than national. For a period `t` before the first district value `d0`, use `district(d0) × national(t) / national(d0)` and set `"chain_linked": true` on that entry, so the dashboard can label it.
+- **Bi-monthly convention:** a value labeled month M covers months M and M+1. A sale in month m maps to the mean of the labels covering it (m−1 and m; only the existing one at a series edge), and that mean is `index(t_comp)`.
 - **Future MCP/API hook:** Direct query against CBS public price-index API (`cbs.gov.il`). Flag as provisional the last 3 published values (approximately; follow CBS's own provisional marking).
 
 ### 1.6 `fetch_planning_zoning` & `fetch_tabu_extract` (Due Diligence & Rights)
@@ -280,7 +285,8 @@ The Phase 8 HTML dashboard generator consumes **one single normalized JSON objec
 
 ```text
 function clean_tax_exports(raw_rows, scopes, statutory_caps):
-    # 1. Exact deduplication
+    # 1. Exact deduplication (first note identical 0.50 rows inside ONE export: dedupe would merge them; SKILL.md 4.5)
+    ambiguous_halves = keys_with_identical_half_rows_in_one_file(raw_rows)
     rows = dedupe(raw_rows, key=(gush, parcel, sub_parcel, sale_date, asset_nature, part_sold, sale_value, declared_consideration))
 
     # 2. Geographic scope filter (NEVER rely on settlement_label_raw)
@@ -316,7 +322,9 @@ function clean_tax_exports(raw_rows, scopes, statutory_caps):
 
     # 5. Disambiguate shared-parcel 0.50 units (requires history or orthophoto)
     for deal in grouped where abs(deal.part_sold_sum - 0.50) <= 0.02:
-        if has_consistent_repeat_half_sales(deal) or orthophoto_confirms_two_units(deal):
+        if deal.key in ambiguous_halves and not has_other_half_sales_on_parcel(deal):
+            deal.flags.add("SHARED_LOT_050_AMBIGUOUS")   # one unit filed per co-owner vs both halves
+        elif has_consistent_repeat_half_sales(deal) or orthophoto_confirms_two_units(deal):
             deal.is_complete_unit = True
             deal.flags.add("SHARED_LOT_HALF_UNIT")
 
@@ -325,7 +333,8 @@ function clean_tax_exports(raw_rows, scopes, statutory_caps):
         "year_built == 0",
         "built_area_sqm <= 5",   # land-only filing: kept as a land/plot reference when its share is complete
         "part_sold_sum < 0.25 and not verified_condo",
-        "not deal.is_complete_unit and 0.25 <= deal.part_sold_sum < 0.99"   # reason INCOMPLETE_SHARE
+        "SHARED_LOT_050_AMBIGUOUS in deal.flags",   # reason SHARED_LOT_050_AMBIGUOUS, pending geometry
+        "not deal.is_complete_unit and 0.25 <= deal.part_sold_sum < 0.99"   # reason INCOMPLETE_SHARE (otherwise)
     ])
 
     # 7. Year-built regression vs the max year_built of ANY earlier deal, over ALL grouped deals (excluded too)

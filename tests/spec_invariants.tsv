@@ -377,3 +377,27 @@ macro_base_why	S	a few-gush proxy curve drifts with its deal mix, while the apar
 m5_l_fmin_sliders	S	Useful life $L$ and floor $f_{\text{min}}$ are `Expert Heuristic` starting points	M5 L and f_min are expert heuristics (c4 #19)
 db_card1_modes	D	(`No Cooling`, `Base`, `CBS National`, `CBS District`, `Local Proxy Curve` when present; initially `default_macro`)	Card 1 mode labels + default (c4 #8)
 db_card2_l_fmin	D	plus `L` / `f_min` sliders (`residual_params`, `Expert Heuristic`) when M5 is active	Card 2 L / f_min sliders (c4 #19)
+c5_missing_input_ask	S	ask the user to place it at a named path	c5(a) missing file/attachment: ask the user to place it at an expected path
+c5_missing_input_never_search	S	Never search the user's home, personal, or Windows folders for it	c5(a) never search personal folders for missing inputs
+c5_tax_xls_is_html	S	secapp `.xls` downloads are usually HTML tables (UTF-8 with BOM)	c5(b) Tax Authority .xls is an HTML table
+c5_tax_key_format	S	`GGGGGG-PPPP-SSS-SS`	c5(b) gush key format
+c5_cap_cross_validate	S	Cross-validate each fetched $C_Y$ against the export	c5(d) fetched caps confirmed by cap-split rows in the export
+c5_cbs_prefer_api	S	Prefer the CBS API	c5(c) CBS API preferred
+c5_cbs_verify_live	S	verify series codes live	c5(c) CBS codes are verified live, not hardcoded
+c5_cbs_chain_link	S	chain-link earlier periods to the national series and label them chain-linked	c5(c) district series chain-linked to national before its start
+c5_cbs_bimonthly	S	a value labeled month M covers months M and M+1	c5(c) bi-monthly label convention
+c5_proxy_shared_gush_cluster	S	cluster by `gush × settlement label`	c5(e) shared gush clustered by gush x settlement label
+c5_proxy_mislabel_screenshot	S	confirm a suspected mislabel against the user's GovMap screenshot before reassigning	c5(e) mislabels confirmed on GovMap screenshot before reassignment
+c5_identical_halves	S	Two identical `0.50` rows	c5(f) two identical 0.50 rows are ambiguous
+c5_identical_halves_flag	S	exclude the deal as `SHARED_LOT_050_AMBIGUOUS` pending geometry	c5(f) ambiguous identical halves excluded pending geometry
+c5_A_tax_html	A	usually an HTML table (UTF-8 with BOM)	c5(b) fetch_tax_deals export format
+c5_A_tax_key	A	`GGGGGG-PPPP-SSS-SS`	c5(b) fetch_tax_deals key format
+c5_A_cap_export_confirmed	A	"export_confirmed"	c5(d) statutory caps record export confirmation
+c5_A_cbs_api_url	A	`https://api.cbs.gov.il/index/data/price?id=<code>&format=json&download=false&startPeriod=MM-YYYY&endPeriod=MM-YYYY&PageSize=1000`	c5(c) CBS API price endpoint
+c5_A_cbs_catalog	A	index/catalog/chapter?id=aa	c5(c) CBS catalog entry point
+c5_A_cbs_verify_live	A	verify live	c5(c) CBS API facts marked verify live
+c5_A_cbs_six_districts	A	one national housing price series and six district series	c5(c) national vs six district series
+c5_A_cbs_chain_linked	A	"chain_linked": true	c5(c) chain-linked district periods are labelled
+c5_A_cbs_bimonthly	A	a value labeled month M covers months M and M+1	c5(c) bi-monthly convention in fetch_cbs_index
+c5_A_identical_halves	A	SHARED_LOT_050_AMBIGUOUS	c5(f) pseudocode flags ambiguous identical halves
+c5_cbs_table_api_default	S	CBS API (`api.cbs.gov.il`); web search fallback	c5(c) fetch_cbs_index default is the CBS API

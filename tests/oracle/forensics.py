@@ -71,6 +71,7 @@ F_INCOMPLETE = "INCOMPLETE_SHARE"
 F_DUP_PART = "DUPLICATED_PART_FLAG_VERIFY_SUM"
 F_HALF_UNIT = "SHARED_LOT_HALF_UNIT"
 F_HALF_VERIFY = "HALF_SHARE_NEEDS_VERIFICATION"   # *
+F_HALF_AMBIGUOUS = "SHARED_LOT_050_AMBIGUOUS"      # c5: two identical 0.50 rows, no history
 F_SPLIT_NATURE = "SPLIT_NATURE_SAME_PARCEL_DATE"  # *
 F_LOT_EQ_BUILT = "LOT_AREA_EQ_BUILT_AREA"         # *
 
@@ -121,6 +122,21 @@ AMBIGUITY_CHOICES = {
                   "log-blend (1 + r_base) = sqrt((1 + r_national)(1 + r_proxy)), per comp factor and for cbs_mult. "
                   "default_macro = base when a proxy curve exists, else district (accepted run; keeps the "
                   "headline on the district series that M1 / M2 / M3 prefer, national stays a sensitivity).",
+    "identical_halves": "SETTLED (c5, SKILL.md 4.5): >= 2 rows equal on all 8 dedupe fields with a 0.50 part_sold "
+                        "in ONE source file (the same row in two overlapping exports is an ordinary duplicate), "
+                        "detected before dedupe; when the parcel has no other 0.50 deal the deal is unit "
+                        "half_ambiguous, excluded as SHARED_LOT_050_AMBIGUOUS (replaces INCOMPLETE_SHARE) pending "
+                        "geometry, even when the orthophoto shows two dwellings (both readings share that). "
+                        "Resolution after geometry is not modelled.",
+    "cap_cross_check": "c5 (SKILL.md Phase 3.1): 'a cluster at a common value near C_Y' = >= 2 rows with one "
+                       "identical sale_value within the detector's 1,000 NIS of C_Y; 0.5 * C_Y rows are not used.",
+    "cbs_bimonthly": "c5 (SKILL.md Phase 3.3, accepted run): label M covers months M and M+1, so a sale in month m "
+                     "uses the mean of labels m-1 and m; at a series edge only the existing label is used.",
+    "cbs_chain_link": "c5: before the first district label d0, district(t) = district(d0) * national(t) / "
+                      "national(d0), and those labels are reported as chain-linked.",
+    "proxy_cluster": "c5 (SKILL.md 5B): cluster id = gush, or 'gush:settlement label' for a gush shared by two "
+                     "settlements; which gushim are shared (and any mislabel reassignment, confirmed on the "
+                     "user's GovMap screenshot) is the caller's input.",
     "mad": "raw (unscaled) MAD; MAD == 0 -> nothing flagged.",
     "rounding": "SETTLED (SKILL.md Phase 7): each endpoint rounded to the nearest multiple, halves up, step tier "
                 "chosen once from netMu. Still open: walk-away is rounded after the min() (as the "
@@ -269,9 +285,19 @@ def is_half(ps):
     return round(abs(ps - 0.50), 4) <= HALF_TOL
 
 
-def classify_half_shares(deals, two_dwelling_parcels=()):
+def identical_half_keys(rows):
+    """c5 (SKILL.md 4.5): GROUP_KEYs where ONE export holds >= 2 identical 0.50 rows (all 8
+    dedupe fields equal). Run on the rows as exported, before dedup_rows merges them."""
+    cnt = Counter((r.get("source_file"),) + tuple(r[f] for f in DEDUPE_KEY)
+                  for r in rows if is_half(r["part_sold"]))
+    return {k[1:5] for k, n in cnt.items() if n >= 2}
+
+
+def classify_half_shares(deals, two_dwelling_parcels=(), ambiguous_keys=()):
     """0.50 share -> one complete unit if (a) another 0.50 deal on the same parcel or
-    (b) orthophoto shows two dwellings on the parcel; else needs verification. Never x2."""
+    (b) orthophoto shows two dwellings on the parcel; else needs verification. Never x2.
+    c5: identical 0.50 rows in one export (ambiguous_keys) with no other 0.50 deal on the
+    parcel stay ambiguous (one unit filed per co-owner vs both halves), even under (b)."""
     halves = defaultdict(int)
     for d in deals:
         if is_half(d["part_sold"]):
@@ -280,7 +306,10 @@ def classify_half_shares(deals, two_dwelling_parcels=()):
         if not is_half(d["part_sold"]):
             continue
         gp = (d["gush"], d["parcel"])
-        if halves[gp] >= 2 or gp in set(two_dwelling_parcels):
+        if d["key"] in set(ambiguous_keys) and halves[gp] < 2:
+            d["unit"] = "half_ambiguous"
+            d["flags"].append(F_HALF_AMBIGUOUS)
+        elif halves[gp] >= 2 or gp in set(two_dwelling_parcels):
             d["unit"] = "half_as_unit"
             d["flags"].append(F_HALF_UNIT)
         else:
@@ -302,7 +331,9 @@ def exclusion_reasons(deal, verified_condo=False):
         reasons.append("year_built==0")
     if deal["built_area_sqm"] <= MIN_BUILT_AREA:
         reasons.append("built_area<=5")
-    if (TINY_FRACTION <= round(deal["part_sold"], 4) < PART_LOW and deal.get("unit") != "half_as_unit"
+    if deal.get("unit") == "half_ambiguous":
+        reasons.append(F_HALF_AMBIGUOUS)   # c5: pending geometry, replaces INCOMPLETE_SHARE
+    elif (TINY_FRACTION <= round(deal["part_sold"], 4) < PART_LOW and deal.get("unit") != "half_as_unit"
             and not verified_condo):
         reasons.append(F_INCOMPLETE)
     return reasons
@@ -581,16 +612,60 @@ def ask_comparison(ask, mu, sigma_total, capex):
 
 
 # ---- orchestration -----------------------------------------------------------
+# ---- c5: input acquisition (Phase 3 caps / CBS, Phase 5B clusters) ----------
+def cap_cross_check(row_values, cap, tol=CAP_TOL_NIS, min_rows=2):
+    """SKILL.md Phase 3.1: >= min_rows rows of year Y at one common sale_value within tol of the
+    fetched C_Y confirm it; otherwise re-check the source."""
+    near = Counter(v for v in row_values if abs(v - cap) <= tol)
+    if not near:
+        return {"confirmed": False, "cluster_value": None, "n": 0}
+    value, n = near.most_common(1)[0]
+    return {"confirmed": n >= min_rows, "cluster_value": value, "n": n}
+
+
+def cbs_labels_for_month(y, m):
+    """Bi-monthly labels covering month m: label M covers M and M+1, so m is in labels m-1 and m."""
+    py, pm = (y - 1, 12) if m == 1 else (y, m - 1)
+    return ["%04d-%02d" % (py, pm), "%04d-%02d" % (y, m)]
+
+
+def cbs_sale_index(series, sale_date):
+    """Index level for a sale: mean of the existing labels that cover its month."""
+    d = _d(sale_date)
+    vals = [series[l] for l in cbs_labels_for_month(d.year, d.month) if l in series]
+    return sum(vals) / len(vals)
+
+
+def cbs_chain_link(district, national):
+    """Extend a district series back with the national series; returns (merged, linked labels)."""
+    d0 = min(district)
+    linked = sorted(l for l in national if l < d0)
+    merged = {l: district[d0] * national[l] / national[d0] for l in linked}
+    merged.update(district)
+    return merged, linked
+
+
+def cbs_provisional(series, n=3):
+    """Last n published labels (SKILL.md: approximately 3; follow CBS's own marking)."""
+    return sorted(series)[-n:]
+
+
+def proxy_cluster_id(gush, settlement_label, shared_gushes=()):
+    """SKILL.md 5B: gush fixed effect, split by settlement label for a gush shared by two settlements."""
+    return "%s:%s" % (gush, settlement_label) if gush in set(shared_gushes) else str(gush)
+
+
 def run_phase4(rows, *, scope, caps, valuation_date, expected_label, geometry=None,
                two_dwelling_parcels=(), verified_condo_keys=(), recent_since=None):
     """Run SKILL.md Phase 4 (+ Phase 5A sanity checks when geometry is given)."""
     raw_n = len(rows)
+    ambiguous = identical_half_keys(rows)   # c5: before dedupe merges the identical rows
     unique, removed = dedup_rows(rows)
     primary_rows, audit_rows = apply_scope(unique, scope)
     label_counts, mislabeled = audit_labels(primary_rows, expected_label)
     deals = group_deals(primary_rows, caps)
     audit_deals = group_deals(audit_rows, caps) if audit_rows else []
-    classify_half_shares(deals, two_dwelling_parcels)
+    classify_half_shares(deals, two_dwelling_parcels, ambiguous)
     for d in deals:
         d["exclusions"] = exclusion_reasons(d, verified_condo=d["key"] in set(verified_condo_keys))
         d["valid"] = not d["exclusions"]

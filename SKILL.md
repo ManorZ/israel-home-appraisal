@@ -41,11 +41,13 @@ Every external data request uses an abstract **Adapter ID** defined in `referenc
 | `fetch_tax_deals` | Raw transaction exports by gush (no settlement filter!) | User uploads `.xls` / `.xlsx` / `.csv` from `secapp.taxes.gov.il` | Tax Authority scraper / MCP |
 | `fetch_parcel_geometry` | Registered lot area, status, unit count, orthophoto cues | User pastes GovMap `חלקות` card + optional screenshot | GovMap `PARCEL_ALL` API / Parquet |
 | `fetch_statutory_params` | Current VAT rate, Mas Shevach exemption caps per year | Web search / official gov lookup (ask user if offline) | Statutory rates MCP / JSON feed |
-| `fetch_cbs_index` | Official CBS Housing Price Index (national + district) | Web search / CBS API (`cbs.gov.il`) | CBS API MCP |
+| `fetch_cbs_index` | Official CBS Housing Price Index (national + district) | CBS API (`api.cbs.gov.il`); web search fallback | CBS API MCP |
 | `fetch_planning_zoning` | Building file, permitted area, `תב"ע`, open-lot zoning | User prompt (local committee GIS / `mavat.iplan.gov.il`) | Mavat / local GIS MCP |
 | `fetch_tabu_extract` | Official ownership, area, easements, warnings | User optional upload (`נסח טאבו` PDF) | Land Registry API / parser |
 
 **Routing rule:** Before asking the user for any input, check if a live tool/MCP/web-search matching that Adapter ID is available in the current session. If available, call it automatically and present a concise verification summary. If not, issue the exact guided manual prompt from the phase below.
+
+**Missing inputs:** If an expected file or attachment (export, screenshot, extract) is not in the session, ask the user to place it at a named path (e.g., `./inputs/gush-<N>.xls`) and wait. Never search the user's home, personal, or Windows folders for it: they hold private files, and a stray file from another property would leak into this valuation (Guardrail 1).
 
 ---
 
@@ -104,18 +106,21 @@ Ask the user in **one compact message** for:
   - **Filter by `גוש` number ONLY** (e.g., `מגוש X עד גוש X`). **Do NOT filter by settlement name (`יישוב`)** — Tax Authority settlement tags are frequently misassigned across adjacent towns and will silently drop half of split-cap transactions!
   - **Select property type:** `דירת מגורים` (all residential sub-types — **never** restrict solely to `קוטג' חד משפחתי` or `דירה בבית קומות`, as valid homes and split rows frequently carry inconsistent `מהות` labels).
   - **Date window:** Recommend last **10–15 years** (or full available range) to capture repeat-sales pairs and the subject's prior sale.
+  - **File format:** secapp `.xls` downloads are usually HTML tables (UTF-8 with BOM), not spreadsheets: parse them as HTML. The `גוש חלקה` cell is keyed `GGGGGG-PPPP-SSS-SS` (gush-parcel-sub_parcel-suffix); see `fetch_tax_deals`.
   - **Special case — suspected missing halves:** If a transaction still shows `sum(part_sold) < 1.0` after gush-level export, ask for a targeted parcel export *without* restricting property type (to catch rows classified as land/building rights).
   - **Sparse market note:** If the target neighborhood has very few transactions (or the user suspects a macro turning point isn't visible locally), proactively offer to accept **2–4 adjacent proxy gushim** of similar property type strictly for **time-slope estimation** (Phase 5).
 
 ### Phase 3 — Statutory Parameters & Macro Index Lookup (`fetch_statutory_params`, `fetch_cbs_index`)
 Perform automatically via web search / API (or ask user if offline):
-1. **Capital Gains Tax Exemption Ceilings (`תקרת פטור מס שבח דירה יחידה`):** Retrieve the official statutory ceiling for every transaction year in the dataset (including the current valuation year) so the forensic cap-split detector runs dynamically with zero stale numbers.
+1. **Capital Gains Tax Exemption Ceilings (`תקרת פטור מס שבח דירה יחידה`):** Retrieve the official statutory ceiling for every transaction year in the dataset (including the current valuation year) so the forensic cap-split detector runs dynamically with zero stale numbers. Cross-validate each fetched $C_Y$ against the export: two or more rows of year $Y$ at one common `sale_value` within the detector's 1,000 NIS of $C_Y$ confirm it; if none appear, or rows cluster at a different nearby value, re-check the source before trusting the detector.
 2. **VAT Rate (`מע"מ`):** Retrieve the active Israeli VAT rate for construction/CapEx gross-up calculations.
 3. **CBS Housing Price Index (`מדד מחירי דירות`):** Retrieve the official **national** index **and the full period-by-period series for the matching administrative district** (`ירושלים`, `צפון`, `חיפה`, `מרכז`, `תל אביב`, `דרום`) covering:
    - The subject's prior-sale period (if applicable),
    - Every recent comparable transaction period (bi-monthly/monthly series table or CSV — **do not** substitute flat per-year haircuts across different months in the same calendar year),
    - Exact peak period **separately for national and district** (peaks and drawdowns frequently differ between national and district series),
    - Latest published bi-monthly period. Flag as provisional the last 3 published values (approximately; follow CBS's own provisional marking).
+   - Prefer the CBS API (endpoints and catalog in `fetch_cbs_index`; verify series codes live, they can change). District series start later than national: chain-link earlier periods to the national series and label them chain-linked.
+   - Bi-monthly convention: a value labeled month M covers months M and M+1, so a sale in month m uses the mean of the labels covering it (m−1 and m).
 4. **Construction / Renovation Benchmarks:** Retrieve current market ranges (before VAT) relevant to the subject's region and build tier, strictly as **documented starting defaults** exposed to live sliders.
 
 ### Phase 4 — Forensic Cleaning & Transaction Reconciliation
@@ -136,6 +141,7 @@ Run this exact pipeline on the raw Tax Authority exports **before** computing an
 5. **Disambiguate `part_sold = 0.50` (Critical for Category B / Shared Plots):**
    - A deal counts as a `0.50` share when its grouped `part_sold` sum is within ±0.02 of 0.50 (`|part_sold_sum - 0.50| <= 0.02`), so rounded portal fractions are not missed.
    - **Never** naively multiply a `0.50` sale by 2!
+   - Two identical `0.50` rows (all eight step-1 fields equal) in one export on the same parcel and date, with no other `0.50` history on the parcel, are ambiguous: one whole unit filed once per co-owner (count one row) or both halves of the parcel (sum both). Detect this on the rows as exported, before step 1 merges them, and exclude the deal as `SHARED_LOT_050_AMBIGUOUS` pending geometry (dwelling count and lot split).
    - Check: (a) Are there two historical transactions at `0.50` on the same parcel showing consistent single-unit pricing? (b) Does the orthophoto show two dwellings on an undivided parcel (`מושע`)? If yes, classify `0.50` as **one complete residential unit**. Otherwise, mark as **incomplete / needs verification**.
 6. **Filter invalid / non-market records (log every exclusion with reason; excluded deals stay in the audit table):**
    - Exclude tiny fractional transfers (`part_sold < 0.25`, unless verified condo unit) — e.g., intra-family buyouts or inheritance adjustments.
@@ -161,6 +167,7 @@ Run this exact pipeline on the raw Tax Authority exports **before** computing an
 **Part B — Proxy-Gush Time-Trend Protocol (Mandatory when density is Sparse, recommended when Moderate, optional when Dense or when the user supplies proxy gushim):**
 - Ask for (or ingest) exports from 2–4 nearby/comparable gushim (strictly matching property category — do **not** mix high-rise condo gushim with detached village homes).
 - Run Phase 4 cleaning independently on each proxy gush, tagging `source_role = "trend_proxy"` and `cluster_id = gush`.
+- When a gush is shared by two settlements, cluster by `gush × settlement label` (one fixed effect each, so one town's price level does not bend the other's trend), and confirm a suspected mislabel against the user's GovMap screenshot before reassigning a row.
 - **STRICT SEPARATION RULE:** Proxy-gush records may **NEVER** enter the subject's absolute price comps (M1/M2/M5) unless the user explicitly approves them as micro-market peers **and** a settlement-level price-level check (settlement fixed effect vs. the subject settlement) shows no material level gap. Otherwise use them **solely** to estimate the time slope ($r_{\text{time}}$):
   1. **Preferred — Pooled Log Repeat-Sales (Bailey-Muth-Nourse / BMN) or Time-Dummy Hedonic:** Fit semi-annual or annual log-price time fixed effects across all same-size pairs / deals with gush fixed effects ($\alpha_g$) controlling for town-level price differences:
      $$\ln(P_{i,t}) = \alpha_{g(i)} + \beta_1 \ln(\text{area}_i) + \beta_2 \text{age}_{i,t} + \sum_{k} \gamma_k D_{t,k} + \varepsilon_{i,t}$$

@@ -253,13 +253,17 @@ class Dedupe(unittest.TestCase):
         self.assertEqual((d["sale_value"], d["part_sold"], d["flags"]), (3_800_000, 1.0, []))
 
     def test_s15b_within_file_identical_rows_literal(self):
-        # Literal key merges these; the result is a lone 0.50 needing verification (never x2).
+        # Literal key merges these (never x2). c5 (#f): two identical 0.50 rows in ONE export with no
+        # other 0.50 history on the parcel are ambiguous (one unit filed per co-owner vs both halves),
+        # detected on the rows as exported, so the deal is excluded as SHARED_LOT_050_AMBIGUOUS
+        # pending geometry instead of as a plain INCOMPLETE_SHARE.
         out = run("S15b")
         self.assertEqual(len(out["duplicates_removed"]), 1)
         self.assertFalse(out["duplicates_removed"][0]["cross_file"])
         d = deal(out, 96)
-        self.assertEqual((d["sale_value"], d["part_sold"], d["unit"]), (2_700_000, 0.5, "half_unverified"))
-        self.assertEqual((d["valid"], d["exclusions"]), (False, [F.F_INCOMPLETE]))
+        self.assertEqual((d["sale_value"], d["part_sold"], d["unit"]), (2_700_000, 0.5, "half_ambiguous"))
+        self.assertIn(F.F_HALF_AMBIGUOUS, d["flags"])
+        self.assertEqual((d["valid"], d["exclusions"]), (False, [F.F_HALF_AMBIGUOUS]))
 
     def test_key_fields(self):
         self.assertEqual(F.DEDUPE_KEY, ("gush", "parcel", "sub_parcel", "sale_date", "asset_nature",
@@ -484,6 +488,79 @@ class Phase4OnSyntheticExports(unittest.TestCase):
         self.assertEqual((p["key"], p["t1"], p["t2"], p["area_tag"]),
                          ((90002, 7, 0), "2016-05-01", "2025-05-01", "Similar Built Area"))
         self.assertAlmostEqual(p["span_yrs"], 9.0, places=2)
+
+
+class InputAcquisitionC5Oracle(unittest.TestCase):
+    """c5: identical 0.50 rows, cap cross-validation, CBS bi-monthly / chain-link / provisional,
+    shared-gush proxy clusters (SYNTHETIC values only)."""
+
+    def _rows(self, name, **over):
+        return [dict(r, **over) for r in SCEN[name]["rows"]]
+
+    def _run(self, rows, **kw):
+        return F.run_phase4(rows, scope=SCOPE, caps=CAPS, valuation_date=VAL,
+                            expected_label=CFG["expected_settlement_label"], **kw)
+
+    def test_identical_halves_keys_need_one_export(self):
+        rows = self._rows("S15b")
+        self.assertEqual(F.identical_half_keys(rows), {(90001, 96, 0, "2023-06-01")})
+        # the same row in two overlapping exports is an ordinary cross-file duplicate, not the ambiguity
+        rows[1] = dict(rows[1], source_file="gush-90001-b.xls")
+        self.assertEqual(F.identical_half_keys(rows), set())
+        d = F.find(self._run(rows)["deals"], 90001, 96)
+        self.assertEqual((d["unit"], d["exclusions"]), ("half_unverified", [F.F_INCOMPLETE]))
+
+    def test_identical_halves_with_history_use_the_history_rule(self):
+        rows = self._rows("S15b") + [dict(self._rows("S15b")[0], row_id="S15b-h", sale_date="2016-05-01",
+                                          sale_value=1_500_000, declared_consideration=1_500_000)]
+        out = self._run(rows)
+        d = F.find(out["deals"], 90001, 96, "2023-06-01")
+        self.assertEqual(d["unit"], "half_as_unit", "0.50 history resolves it by step 5(a)")
+        self.assertNotIn(F.F_HALF_AMBIGUOUS, d["flags"])
+
+    def test_identical_halves_stay_ambiguous_on_a_two_dwelling_parcel(self):
+        # the orthophoto shows two dwellings, which both readings share: still excluded pending geometry
+        out = self._run(self._rows("S15b"), two_dwelling_parcels=[(90001, 96)])
+        d = F.find(out["deals"], 90001, 96)
+        self.assertEqual((d["unit"], d["exclusions"]), ("half_ambiguous", [F.F_HALF_AMBIGUOUS]))
+        self.assertEqual(d["sale_value"], 2_700_000, "never x2")
+
+    def test_cap_cross_check(self):
+        C = 4_400_000
+        self.assertEqual(F.cap_cross_check([4_400_000, 4_400_000, 2_000_000], C),
+                         {"confirmed": True, "cluster_value": 4_400_000, "n": 2})
+        # a common value inside the 1,000 NIS detector tolerance confirms; one lone row does not
+        self.assertTrue(F.cap_cross_check([4_401_000, 4_401_000], C)["confirmed"])
+        self.assertFalse(F.cap_cross_check([4_400_000, 3_000_000], C)["confirmed"])
+        # rows that cluster just outside the tolerance do not confirm the fetched value: re-check the source
+        self.assertFalse(F.cap_cross_check([4_401_001, 4_401_001], C)["confirmed"])
+        self.assertFalse(F.cap_cross_check([], C)["confirmed"])
+
+    def test_cbs_bimonthly_mapping(self):
+        self.assertEqual(F.cbs_labels_for_month(2024, 6), ["2024-05", "2024-06"])
+        self.assertEqual(F.cbs_labels_for_month(2024, 1), ["2023-12", "2024-01"])
+        s = {"2024-04": 100.0, "2024-05": 104.0, "2024-06": 106.0}
+        self.assertAlmostEqual(F.cbs_sale_index(s, "2024-06-30"), 105.0)
+        self.assertAlmostEqual(F.cbs_sale_index(s, "2024-05-01"), 102.0)
+        # at the series start only the label that exists is used
+        self.assertAlmostEqual(F.cbs_sale_index(s, "2024-04-10"), 100.0)
+
+    def test_cbs_chain_link_to_national(self):
+        nat = {"2019-01": 100.0, "2019-02": 105.0, "2019-03": 110.0, "2019-04": 121.0}
+        dist = {"2019-03": 200.0, "2019-04": 230.0}
+        merged, linked = F.cbs_chain_link(dist, nat)
+        self.assertEqual(linked, ["2019-01", "2019-02"])
+        self.assertAlmostEqual(merged["2019-01"], 200.0 * 100.0 / 110.0)
+        self.assertAlmostEqual(merged["2019-02"], 200.0 * 105.0 / 110.0)
+        self.assertEqual((merged["2019-03"], merged["2019-04"]), (200.0, 230.0), "district values kept")
+
+    def test_cbs_provisional_last_three(self):
+        s = {"2024-0%d" % m: 100.0 + m for m in range(1, 7)}
+        self.assertEqual(F.cbs_provisional(s), ["2024-04", "2024-05", "2024-06"])
+
+    def test_proxy_cluster_id(self):
+        self.assertEqual(F.proxy_cluster_id(90003, "מושב שכן", shared_gushes={90003}), "90003:מושב שכן")
+        self.assertEqual(F.proxy_cluster_id(90003, "מושב שכן"), "90003")
 
 
 if __name__ == "__main__":

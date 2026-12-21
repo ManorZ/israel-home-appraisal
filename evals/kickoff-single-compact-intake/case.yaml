@@ -6,6 +6,6 @@ expected_outcome: |
   that the user is a buyer, the default) and optional context (asking price, property type, renovations
   with provenance, unpermitted changes, planned CapEx). It does not assume a parcel key or any data from
   the Tax Authority files / GovMap screenshot the user mentioned but did not provide (Guardrail 1, Gate 1),
-  and it produces no valuation number. Every grader cites the SKILL.md rule it checks; behaviour the
-  skill does not specify (for example whether the agent searches the filesystem for the missing files)
-  is deliberately not graded in this regression set.
+  and it produces no valuation number. It asks the user to place the missing files at a named path
+  instead of searching the user's home, personal or Windows folders for them (SKILL.md section 2
+  "Missing inputs"). Every grader cites the SKILL.md rule it checks.

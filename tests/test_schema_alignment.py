@@ -323,5 +323,79 @@ class RenoMacroDefaultsC4(unittest.TestCase):
         self.assertIn("`f_min`", _line(D, "**Card 2 — Property Condition"), "blueprint has no L / f_min slider (#19)")
 
 
+def _file_section(code, start, end):
+    return _section(read_skill_file(code), start, end)
+
+
+class InputAcquisitionC5(unittest.TestCase):
+    """c5: input-acquisition lessons from the accepted real run (generic, no geography): ask, never
+    search, for missing inputs; Tax Authority HTML-xls; CBS API conventions; cap cross-validation;
+    shared-gush proxy clusters; identical 0.50 rows. Cross-checked against the oracle."""
+    longMessage = False
+
+    def test_missing_inputs_are_asked_for_never_searched(self):
+        sec2 = _file_section(S, "## 2. Pluggable Execution Modes", "## 3.")
+        line = next((l for l in sec2.splitlines() if l.startswith("**Missing inputs:**")), "")
+        for part in ("ask the user to place it at a named path", "and wait",
+                     "Never search the user's home, personal, or Windows folders for it"):
+            self.assertIn(part, line, "section 2 missing-inputs rule omits %r (c5a)" % part)
+
+    def test_tax_export_format_matches_parser(self):
+        from oracle import taxexport as T
+        import html as _html
+        fmt = "GGGGGG-PPPP-SSS-SS"
+        self.assertIn("`%s`" % fmt, _line(S, "secapp `.xls` downloads"), "Phase 2 format note (c5b)")
+        rule = _line(A, "**Export format:**")
+        self.assertIn("`%s`" % fmt, rule, "fetch_tax_deals format note (c5b)")
+        sample = "-".join("1".zfill(len(seg)) for seg in fmt.split("-"))
+        self.assertEqual(T.parse_gush_key(sample), (1, 1, 1), "stated key format must parse (c5b)")
+        for cell in T.HEADER:
+            self.assertIn("`%s`" % _html.unescape(cell), rule, "column order omits %s (c5b)" % cell)
+        sec = _file_section(A, "### 1.2 `fetch_tax_deals`", "### 1.3")
+        self.assertIn(rule, sec, "export format note belongs under fetch_tax_deals (c5b)")
+
+    def test_cbs_api_detail_lives_in_references_marked_verify_live(self):
+        sec = _file_section(A, "### 1.5 `fetch_cbs_index`", "### 1.6")
+        api = next((l for l in sec.splitlines() if "**CBS API" in l), "")
+        for part in ("verify live", "index/data/price?id=<code>", "index/catalog/chapter?id=aa",
+                     "one national housing price series and six district series"):
+            self.assertIn(part, api, "fetch_cbs_index API note omits %r (c5c)" % part)
+        skill = read_skill_file(S)
+        self.assertNotIn("index/data/price", skill, "API detail belongs in references/, not SKILL.md (c5c)")
+        self.assertIn("`fetch_cbs_index`", _line(S, "Prefer the CBS API"), "SKILL.md points to the adapter (c5c)")
+
+    def test_cbs_conventions_match_oracle(self):
+        for code in (S, A):
+            self.assertIn("a value labeled month M covers months M and M+1", read_skill_file(code), code)
+        self.assertIn("m−1 and m", _line(S, "a value labeled month M covers"), "SKILL.md sale mapping (c5c)")
+        self.assertIn("chain-link earlier periods to the national series", _line(S, "Prefer the CBS API"))
+        self.assertIn('"chain_linked": false', _file_section(A, "### 1.5 `fetch_cbs_index`", "### 1.6"),
+                      "series_district entries carry chain_linked (c5c)")
+        self.assertEqual(F.cbs_labels_for_month(2025, 1), ["2024-12", "2025-01"])
+        self.assertAlmostEqual(F.cbs_sale_index({"2024-12": 100.0, "2025-01": 102.0}, "2025-01-15"), 101.0)
+
+    def test_cap_cross_validation(self):
+        line = _line(S, "Cross-validate each fetched $C_Y$")
+        self.assertIn("1,000 NIS", line, "cross-check uses the detector tolerance (c5d)")
+        caps = next(b for b in json_blocks(read_skill_file(A)) if "mas_shevach_single_home_caps" in b)
+        self.assertIn("export_confirmed", caps["mas_shevach_single_home_caps"]["YYYY"], "(c5d)")
+        self.assertTrue(F.cap_cross_check([4_000_000, 4_000_000, 1_000_000], 4_000_500)["confirmed"])
+
+    def test_shared_gush_proxy_clusters(self):
+        sec = _file_section(S, "**Part B", "### Phase 6")
+        line = next((l for l in sec.splitlines() if "cluster by `gush × settlement label`" in l), "")
+        self.assertIn("GovMap screenshot", line, "mislabel confirmation (c5e)")
+        self.assertEqual(F.proxy_cluster_id(90001, "כפר דוגמה", shared_gushes={90001}), "90001:כפר דוגמה")
+        self.assertEqual(F.proxy_cluster_id(90002, "כפר דוגמה", shared_gushes={90001}), "90002")
+
+    def test_identical_halves_rule(self):
+        line = _line(S, "Two identical `0.50` rows")
+        for part in ("no other `0.50` history", "before step 1 merges them", "`SHARED_LOT_050_AMBIGUOUS`"):
+            self.assertIn(part, line, "SKILL.md 4.5 identical-halves rule omits %r (c5f)" % part)
+        self.assertEqual(F.F_HALF_AMBIGUOUS, "SHARED_LOT_050_AMBIGUOUS")
+        self.assertIn(F.F_HALF_AMBIGUOUS, _file_section(A, "## 3. Forensic Cleaning Pseudocode", "return valid"),
+                      "pseudocode flags ambiguous identical halves (c5f)")
+
+
 if __name__ == "__main__":
     unittest.main()
