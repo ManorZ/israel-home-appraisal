@@ -59,6 +59,10 @@ class BacktestEstimateTests(unittest.TestCase):
         o = good(); o["time_index"]["periods_used"] = ["\u0662\u0660\u0662\u0665-11"]
         self.assertTrue(any("time_index" in m for m in self.v(o)))
 
+    def test_huge_int_is_an_error_not_a_crash(self):
+        o = good(); o["mu"] = int("9" * 400)
+        self.assertTrue(self.v(o))
+
     def test_naive_only_as_sole_method(self):
         o = good(); o["methods"] = [{"id": "NAIVE", "weight": 1, "mu": 4500000}]
         self.assertEqual(self.v(o), [])
