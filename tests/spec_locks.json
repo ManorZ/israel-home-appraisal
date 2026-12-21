@@ -15,7 +15,8 @@
     "**Missing inputs:** If an expected file or attachment (export, screenshot, extract) is not in the session, ask the user to place it at a named path (e.g., `./inputs/gush-<N>.xls`) and wait. Never search the user's home, personal, or Windows folders for it: they hold private files, and a stray file from another property would leak into this valuation (Guardrail 1).",
     "Execute phases **sequentially**. Wait for required user inputs at pause points (`[PAUSE]`), and never skip forensic verification.",
     "  4. Cross-check `(gush, parcel, sub_parcel)` against `https://www.nadlan.gov.il` to verify unit metadata (never trust street address alone—always match parcel ID + at least two physical traits such as built area, year built, or room count).",
-    "**Gate 1:** Never proceed until `(gush, parcel, sub_parcel)` is confirmed uniquely and shared-gush boundaries are documented.",
+    "- **Address ↔ parcel consistency check (`ADDRESS_PARCEL_MISMATCH`):** Compare every identifier you have for the subject: the address the user gives, the number physically on the house (with its letter suffix, e.g. `12` vs `12א`), any `(gush, parcel)` or GovMap card the user pasted, listing/broker details, and what GovMap or the registry returns for each (address → parcel, and the house-number label drawn on the parcel). When any two disagree (the address resolves to another parcel, the parcel carries another house number, a pasted card belongs to a neighbouring parcel, or several parcels are candidates), **stop and raise it explicitly**: list each identifier side by side with its source, say what differs, and ask the user which `(gush, parcel, sub_parcel)` is the subject (`[PAUSE]`). Do not settle it yourself by picking the parcel the address search returns, the GovMap label or the most plausible reading: signs on site, municipal numbering and the registry often disagree, and the wrong parcel changes the lot area, the comps and every number downstream. Record the user's answer with its provenance (`user_observed` for a site visit, `verified_doc` for a Tabu extract), and keep the mismatch as a forensic finding plus a due-diligence item (confirm the registered address against the `נסח טאבו` and the contract).",
+    "**Gate 1:** Never proceed until `(gush, parcel, sub_parcel)` is confirmed uniquely and shared-gush boundaries are documented. Any `ADDRESS_PARCEL_MISMATCH` must be resolved by the user, not by inference, before Gate 1 passes.",
     "  - **Filter by `גוש` number ONLY** (e.g., `מגוש X עד גוש X`). **Do NOT filter by settlement name (`יישוב`)** — Tax Authority settlement tags are frequently misassigned across adjacent towns and will silently drop half of split-cap transactions!",
     "  - **Select property type:** `דירת מגורים` (all residential sub-types — **never** restrict solely to `קוטג' חד משפחתי` or `דירה בבית קומות`, as valid homes and split rows frequently carry inconsistent `מהות` labels).",
     "   - Every recent comparable transaction period (bi-monthly/monthly series table or CSV — **do not** substitute flat per-year haircuts across different months in the same calendar year),",
@@ -69,7 +70,7 @@
    "kind": "count",
    "meaning": "provenance tier `verified_doc` occurrence count (a rename or drop in any repeat fails)",
    "needle": "verified_doc",
-   "expected": 3
+   "expected": 4
   },
   {
    "id": "tier_count_user_observed_S",
@@ -77,7 +78,7 @@
    "kind": "count",
    "meaning": "provenance tier `user_observed` occurrence count (a rename or drop in any repeat fails)",
    "needle": "user_observed",
-   "expected": 3
+   "expected": 4
   },
   {
    "id": "tier_count_broker_verbal_S",
@@ -290,7 +291,8 @@
     "     - All **primary gushim** (plus exact parcel-number ranges if a gush is shared with another town).",
     "     - Optional **excluded parcel ranges** (e.g., neighboring village expansion inside the same gush number, agricultural fields, commercial zones).",
     "  4. Cross-check `(gush, parcel, sub_parcel)` against `https://www.nadlan.gov.il` to verify unit metadata (never trust street address alone—always match parcel ID + at least two physical traits such as built area, year built, or room count).",
-    "**Gate 1:** Never proceed until `(gush, parcel, sub_parcel)` is confirmed uniquely and shared-gush boundaries are documented."
+    "- **Address ↔ parcel consistency check (`ADDRESS_PARCEL_MISMATCH`):** Compare every identifier you have for the subject: the address the user gives, the number physically on the house (with its letter suffix, e.g. `12` vs `12א`), any `(gush, parcel)` or GovMap card the user pasted, listing/broker details, and what GovMap or the registry returns for each (address → parcel, and the house-number label drawn on the parcel). When any two disagree (the address resolves to another parcel, the parcel carries another house number, a pasted card belongs to a neighbouring parcel, or several parcels are candidates), **stop and raise it explicitly**: list each identifier side by side with its source, say what differs, and ask the user which `(gush, parcel, sub_parcel)` is the subject (`[PAUSE]`). Do not settle it yourself by picking the parcel the address search returns, the GovMap label or the most plausible reading: signs on site, municipal numbering and the registry often disagree, and the wrong parcel changes the lot area, the comps and every number downstream. Record the user's answer with its provenance (`user_observed` for a site visit, `verified_doc` for a Tabu extract), and keep the mismatch as a forensic finding plus a due-diligence item (confirm the registered address against the `נסח טאבו` and the contract).",
+    "**Gate 1:** Never proceed until `(gush, parcel, sub_parcel)` is confirmed uniquely and shared-gush boundaries are documented. Any `ADDRESS_PARCEL_MISMATCH` must be resolved by the user, not by inference, before Gate 1 passes."
    ]
   },
   {

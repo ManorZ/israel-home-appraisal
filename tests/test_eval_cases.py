@@ -23,6 +23,7 @@ EXPECTED_CASES = {
     "phase4-data-audit-gate-synthetic-export", "m4-single-pair-deactivated",
     "lotv-uncertainty-table", "buyer-bid-bands-elevated-risk",
     "seller-role-inverted-bands", "no-prior-sale-renormalizes-weights",
+    "address-parcel-mismatch-asks-user", "address-parcel-mismatch-found-in-lookups",
 }
 
 

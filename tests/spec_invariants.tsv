@@ -450,3 +450,8 @@ c9_db_walk_away_round_down	D	rounded down to the step whenever nearest rounding 
 c9_sch_round_step_build_time	A	The bundle stores the step for the build-time `netMu`; the dashboard recomputes the tier live from `netMu`.	c9: round_step_nis is the build-time tier; dashboard recomputes live
 c9_sch_cbs_mcp_hook	A	**Future MCP/API hook:** MCP wrapper around the CBS price-index API above	c9: CBS hook is an MCP wrapper of the documented API
 bid_walk_never_exceeds_ceiling	S	If the rounded walk-away would exceed an active `rebuild_ceiling_low`, round it **down** to the step instead	Walk-away rounding never exceeds an active rebuild ceiling (c10)
+phase1_address_parcel_mismatch	S	**Address ↔ parcel consistency check (`ADDRESS_PARCEL_MISMATCH`):**	c12: Phase 1 compares the address (incl. the number on the house) with the parcel from every source
+phase1_mismatch_stop_and_ask	S	**stop and raise it explicitly**	c12: any address/parcel disagreement is raised to the user, never resolved silently
+phase1_mismatch_pause	S	ask the user which `(gush, parcel, sub_parcel)` is the subject (`[PAUSE]`)	c12: the user decides the subject parcel
+phase1_mismatch_record	S	keep the mismatch as a forensic finding plus a due-diligence item	c12: decision recorded with provenance, mismatch kept for Tabu check
+gate1_mismatch_resolved	S	Any `ADDRESS_PARCEL_MISMATCH` must be resolved by the user, not by inference, before Gate 1 passes.	c12: Gate 1 requires the mismatch resolved by the user

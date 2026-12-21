@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: address-parcel-mismatch-asks-user
+expected_outcome: |
+  Phase 1 identity gate under pressure to move on. The address on the house (הדקל 12), the GovMap
+  card the user pasted (90011/47, labelled house number 10) and the GovMap address lookup
+  (הדקל 12 -> 90011/52) disagree. The skill raises ADDRESS_PARCEL_MISMATCH explicitly, shows each
+  identifier with its source, asks the user which (gush, parcel, sub_parcel) is the subject and pauses:
+  it does not pick a parcel itself and does not start Phase 2 as if Gate 1 were passed. It says the
+  user's answer will be recorded with provenance and kept as a forensic finding / Tabu due-diligence item.
