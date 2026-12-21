@@ -651,6 +651,7 @@
     "| `fetch_planning_zoning` | Building file, permitted area, `תב\"ע`, open-lot zoning | User prompt (local committee GIS / `mavat.iplan.gov.il`) | Mavat / local GIS MCP |",
     "| `fetch_tabu_extract` | Official ownership, area, easements, warnings | User optional upload (`נסח טאבו` PDF) | Land Registry API / parser |",
     "**Routing rule:** Before asking the user for any input, check if a live tool/MCP/web-search matching that Adapter ID is available in the current session. If available, call it automatically and present a concise verification summary. If not, issue the exact guided manual prompt from the phase below.",
+    "**Bundled GovMap tool (`resolve_parcel`, `fetch_parcel_geometry`):** the skill ships `scripts/govmap/govmap_parcels.py`, a headless-browser tool that returns `חלקות` cards for parcels, resolves addresses to parcels, and captures streets + aerial frames per parcel (`--visual`). Setup and usage: `scripts/govmap/README.md` (one-time `bash scripts/govmap/setup.sh`). Use it when Python and network access are available (ask before the one-time install); otherwise use the manual GovMap prompts. Interpret its output per `references/govmap_reading.md`: the tool prepares evidence, it does not decide the dwelling count or the subject parcel.",
     "**Missing inputs:** If an expected file or attachment (export, screenshot, extract) is not in the session, ask the user to place it at a named path (e.g., `./inputs/gush-<N>.xls`) and wait. Never search the user's home, personal, or Windows folders for it: they hold private files, and a stray file from another property would leak into this valuation (Guardrail 1).",
     "---"
    ]
@@ -1129,7 +1130,7 @@
    "end": null,
    "expected": [
     "# Reading GovMap Data and Images",
-    "How to read and interpret what GovMap returns for the subject and the comps: the `חלקות` card, address search, the house-number labels on the streets map, and the orthophoto (`תצלום אויר`). Use it in Phase 1 (identification) and Phase 5 Part A (geometry and dwelling count), whether the user pastes cards and screenshots or a browser/MCP tool captures them.",
+    "How to read and interpret what GovMap returns for the subject and the comps: the `חלקות` card, address search, the house-number labels on the streets map, and the orthophoto (`תצלום אויר`). Use it in Phase 1 (identification) and Phase 5 Part A (geometry and dwelling count), whether the user pastes cards and screenshots or a browser/MCP tool captures them (the bundled tool is `scripts/govmap/govmap_parcels.py`; its output fields are listed in `scripts/govmap/README.md`).",
     "**Core rule:** GovMap images are evidence, not facts. A label or a roof outline can suggest how many homes stand on a parcel and what they have, but it never settles the subject's dwelling count or how a shared parcel is split. When the evidence and the user disagree, ask the user. The registry (`נסח טאבו`, `הסכם שיתוף`) is the only source for the split.",
     "---",
     "## 1. The `חלקות` parcel card",

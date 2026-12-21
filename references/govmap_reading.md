@@ -1,6 +1,6 @@
 # Reading GovMap Data and Images
 
-How to read and interpret what GovMap returns for the subject and the comps: the `חלקות` card, address search, the house-number labels on the streets map, and the orthophoto (`תצלום אויר`). Use it in Phase 1 (identification) and Phase 5 Part A (geometry and dwelling count), whether the user pastes cards and screenshots or a browser/MCP tool captures them.
+How to read and interpret what GovMap returns for the subject and the comps: the `חלקות` card, address search, the house-number labels on the streets map, and the orthophoto (`תצלום אויר`). Use it in Phase 1 (identification) and Phase 5 Part A (geometry and dwelling count), whether the user pastes cards and screenshots or a browser/MCP tool captures them (the bundled tool is `scripts/govmap/govmap_parcels.py`; its output fields are listed in `scripts/govmap/README.md`).
 
 **Core rule:** GovMap images are evidence, not facts. A label or a roof outline can suggest how many homes stand on a parcel and what they have, but it never settles the subject's dwelling count or how a shared parcel is split. When the evidence and the user disagree, ask the user. The registry (`נסח טאבו`, `הסכם שיתוף`) is the only source for the split.
 

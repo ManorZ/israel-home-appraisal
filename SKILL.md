@@ -49,6 +49,8 @@ Every external data request uses an abstract **Adapter ID** defined in `referenc
 
 **Routing rule:** Before asking the user for any input, check if a live tool/MCP/web-search matching that Adapter ID is available in the current session. If available, call it automatically and present a concise verification summary. If not, issue the exact guided manual prompt from the phase below.
 
+**Bundled GovMap tool (`resolve_parcel`, `fetch_parcel_geometry`):** the skill ships `scripts/govmap/govmap_parcels.py`, a headless-browser tool that returns `חלקות` cards for parcels, resolves addresses to parcels, and captures streets + aerial frames per parcel (`--visual`). Setup and usage: `scripts/govmap/README.md` (one-time `bash scripts/govmap/setup.sh`). Use it when Python and network access are available (ask before the one-time install); otherwise use the manual GovMap prompts. Interpret its output per `references/govmap_reading.md`: the tool prepares evidence, it does not decide the dwelling count or the subject parcel.
+
 **Missing inputs:** If an expected file or attachment (export, screenshot, extract) is not in the session, ask the user to place it at a named path (e.g., `./inputs/gush-<N>.xls`) and wait. Never search the user's home, personal, or Windows folders for it: they hold private files, and a stray file from another property would leak into this valuation (Guardrail 1).
 
 ---

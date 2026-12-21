@@ -17,9 +17,18 @@ israel-home-appraisal/
 ├── examples/
 │   └── prompt_examples_for_israel_home_appraisal.md
 ├── ein-sarid-shahaf-43-prompt-example.md
-└── references/
-    ├── adapters_and_schema.md
-    └── dashboard_blueprint.md
+├── references/
+│   ├── adapters_and_schema.md
+│   ├── dashboard_blueprint.md
+│   └── govmap_reading.md
+├── scripts/
+│   └── govmap/            # bundled GovMap headless-browser tool
+│       ├── govmap_parcels.py
+│       ├── README.md
+│       ├── requirements.txt
+│       └── setup.sh
+├── evals/                 # behavioural eval cases (skill-creator format)
+└── tests/                 # stdlib regression harness: bash tests/run_all.sh
 ```
 
 | File | Role |
@@ -27,6 +36,8 @@ israel-home-appraisal/
 | `SKILL.md` | Core Agent Skill instructions: guardrails, property-type routing, phased interactive workflow (Phases 0–8), forensic cleaning, valuation math, bid strategy, and edge-case handling. |
 | `references/adapters_and_schema.md` | Pluggable adapter contracts (`manual`, `web_search`, `mcp`, `api`, `scraper`), canonical `APPRAISAL_BUNDLE` JSON schema, and reference forensic cleaning pseudocode. |
 | `references/dashboard_blueprint.md` | Single-file RTL/LTR interactive HTML dashboard spec (3 tabs + print-PDF mode, Gross/Net SVG Forest Plot, 4 separated What-If cards, live JS math engine, and QA checklist). |
+| `references/govmap_reading.md` | How to read GovMap parcel cards, house-number labels and aerial photos: dwelling count, pools/storage/parking, dwelling-count conflicts, unverified lot splits. |
+| `scripts/govmap/` | Bundled headless-browser GovMap tool (parcel cards, address → parcel, streets + aerial frames, pool cue). One-time `bash scripts/govmap/setup.sh` (Playwright + Chromium in a private venv). |
 
 ---
 
@@ -45,7 +56,7 @@ Then restart Claude Code and run `/israel-home-appraisal`, or just ask for a hom
 
 | Command | What it does |
 | :--- | :--- |
-| `./setup.sh` | Links only `SKILL.md` and `references/` into `~/.claude/skills/israel-home-appraisal/` (a `git pull` updates the skill). `README.md` and the example prompts are not installed. |
+| `./setup.sh` | Links only `SKILL.md`, `references/` and `scripts/` into `~/.claude/skills/israel-home-appraisal/` (a `git pull` updates the skill). `README.md` and the example prompts are not installed. |
 | `./setup.sh --copy` | Installs a standalone copy instead (re-run with `--force` to update). |
 | `./setup.sh --force` | Replaces an existing install that points elsewhere. |
 | `./setup.sh --uninstall` | Removes the installed skill. |

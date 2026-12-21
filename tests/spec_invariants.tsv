@@ -471,3 +471,7 @@ gov_split_user_estimate	G	Tag it `user_estimate` (also when the user says "assum
 gov_split_sensitivity	G	Report a lot-share sensitivity: the land component and the headline value at the equal share and at least one smaller and one larger share.	c13: split sensitivity reported
 gov_auto_cue_not_finding	G	An automatic colour test (for example a blue-blob area threshold) is a cue to look again, not a finding.	c13: automated pool detection must be confirmed by eye
 gov_050_rule_link	G	When one building carries one label and there is no second sale, it stays `INCOMPLETE_SHARE`.	c13: ties aerial reading to Phase 4 step 5
+routing_bundled_govmap_tool	S	**Bundled GovMap tool (`resolve_parcel`, `fetch_parcel_geometry`):** the skill ships `scripts/govmap/govmap_parcels.py`	c14: the GovMap browser tool is bundled and routed to its adapters
+routing_govmap_ask_install	S	Use it when Python and network access are available (ask before the one-time install); otherwise use the manual GovMap prompts.	c14: tool use is conditional, install needs consent, manual fallback kept
+routing_govmap_tool_not_decider	S	the tool prepares evidence, it does not decide the dwelling count or the subject parcel.	c14: tool output never settles dwelling count / subject parcel
+gov_bundled_tool_pointer	G	the bundled tool is `scripts/govmap/govmap_parcels.py`	c14: guide points at the bundled tool

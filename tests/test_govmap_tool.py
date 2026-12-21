@@ -1,0 +1,86 @@
+"""Bundled GovMap tool (scripts/govmap/govmap_parcels.py): pure helpers, stdlib only.
+
+The browser part (Playwright) is not exercised here; these tests pin the parsing and the
+automatic pool cue so a refactor cannot silently change what the tool reports.
+"""
+import importlib.util
+import os
+import unittest
+
+from _common import REPO_ROOT
+
+TOOL = os.path.join(REPO_ROOT, "scripts", "govmap", "govmap_parcels.py")
+
+
+def load_tool():
+    spec = importlib.util.spec_from_file_location("govmap_parcels", TOOL)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class FakeImage:
+    """Minimal stand-in for a PIL RGB image: width, height, load()[x, y] -> (r, g, b)."""
+
+    def __init__(self, w, h, bg=(120, 120, 110)):
+        self.width, self.height = w, h
+        self.px = {(x, y): bg for x in range(w) for y in range(h)}
+
+    def paint(self, x0, y0, x1, y1, rgb):
+        for x in range(x0, x1):
+            for y in range(y0, y1):
+                self.px[(x, y)] = rgb
+
+    def load(self):
+        return self.px
+
+
+class GovmapToolHelpers(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.t = load_tool()
+
+    def test_imports_without_playwright(self):
+        # Importing the module must not require Playwright (it is imported inside main()).
+        self.assertTrue(hasattr(self.t, "main"))
+
+    def test_cards_from(self):
+        resp = {"data": [{"caption": "חלקות", "entities": [{"fields": [
+            {"fieldName": "מספר גוש", "fieldValue": "12345"},
+            {"fieldName": "חלקה", "fieldValue": "67"},
+            {"fieldName": 'שטח רשום (מ"ר)', "fieldValue": "880"}]}]}]}
+        cards = self.t.cards_from(resp)
+        self.assertEqual(cards, [{"מספר גוש": "12345", "חלקה": "67", 'שטח רשום (מ"ר)': "880", "_layer": "חלקות"}])
+        self.assertEqual(self.t.cards_from({}), [])
+
+    def test_parse_point(self):
+        self.assertEqual(self.t.parse_point("POINT(3880000.5 3790000.25)"), (3880000.5, 3790000.25))
+        self.assertIsNone(self.t.parse_point("LINESTRING(1 2, 3 4)"))
+        self.assertIsNone(self.t.parse_point(None))
+
+    def test_parse_bbox(self):
+        wkt = "POLYGON((10 20, 30 20, 30 50, 10 50, 10 20))"
+        self.assertEqual(self.t.parse_bbox(wkt), [10.0, 20.0, 30.0, 50.0])
+        self.assertIsNone(self.t.parse_bbox(""))
+
+    def test_pool_colour(self):
+        self.assertTrue(self.t.is_pool_colour(40, 150, 200))      # pool water
+        self.assertFalse(self.t.is_pool_colour(120, 120, 110))    # grey roof
+        self.assertFalse(self.t.is_pool_colour(60, 140, 120))     # lawn
+        self.assertFalse(self.t.is_pool_colour(20, 120, 250))     # bright-blue parcel line (b >= 235)
+
+    def test_pool_verdict_thresholds(self):
+        v = self.t.pool_verdict
+        self.assertEqual((v(8.0), v(7.99), v(3.0), v(2.99)), ("pool", "check", "check", "none"))
+
+    def test_largest_blob_inside_box_only(self):
+        im = FakeImage(40, 30)
+        im.paint(5, 5, 11, 9, (40, 150, 200))      # 6 x 4 = 24 px pool inside the box
+        im.paint(15, 15, 17, 17, (40, 150, 200))   # 2 x 2 = 4 px separate blob inside
+        im.paint(32, 2, 38, 8, (40, 150, 200))     # 36 px outside the box
+        best, total = self.t.largest_pool_blob(im, (0, 0, 25, 25))
+        self.assertEqual((best, total), (24, 28))
+
+
+if __name__ == "__main__":
+    unittest.main()
