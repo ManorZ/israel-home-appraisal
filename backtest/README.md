@@ -89,9 +89,10 @@ counts as corpus for the leak audit, like the corpus root.
   blocked: they rely on the prompt's instruction plus the audit.
 - Leak reasons: `blocked_source`, `corpus_path` (a path under the corpus root or any export dir,
   normalised and matched by whole path component; a bare export file name is not flagged,
-  because bundle exports share names like `<gush>.xls`), `run_root_path` (any path under
-  RUN_ROOT other than this run's bundle, run dir and own `skill-<config>/` snapshot, e.g.
-  `cat ../../../manifest.json` or another target's bundle), `answer_key` (any reference to
+  because bundle exports share names like `<gush>.xls`), `run_root_path` (a path under
+  `RUN_ROOT/<slug>/` for another target's top-level slug directory, e.g. its bundle, whose
+  deals post-date this target's sale; RUN_ROOT itself, its files such as `manifest.json`, the
+  run's own slug and `skill-*` snapshots do not flag), `answer_key` (any reference to
   `RUN_ROOT.key/`), `actual_price_seen`, `self_reported_exposure`, and in offline mode
   `web_tool` (WebSearch, WebFetch, or a Bash command mentioning `govmap`).
 - Path checks resolve path-like tokens (strings containing `/`) in every tool input against

@@ -119,6 +119,10 @@ class BundleTests(unittest.TestCase):
         self.assertEqual(a["tools"], "full")
         self.assertTrue(a["skip_phase8"])
 
+    def test_prompt_pins_method_ids(self):
+        p = B.render_prompt(self.out, self.target)
+        self.assertIn("exactly one of M1, M2, M3, M4, M5, M6, M7", p)
+
     def test_tools_rules_per_mode(self):
         full = B.render_prompt(self.out, self.target, tools="full")
         self.assertIn("nadlan.gov.il", full)

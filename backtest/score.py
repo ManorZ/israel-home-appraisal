@@ -11,8 +11,8 @@ Known limits of the audit and report:
   own calculations, its outputs and the bundle are exempt.
 - The govmap tool-profile counter counts Bash commands only.
 - Path checks resolve path-like tokens (strings containing '/') of every tool input against
-  the run dir (the agent's cwd) and normalise `..`. `run_root_path` flags any path under the
-  run root other than this run's bundle, run dir and own skill snapshot; `answer_key` flags any
+  the run dir (the agent's cwd) and normalise `..`. `run_root_path` flags only a path under
+  <RUN_ROOT>/<slug>/ for another target's slug (not RUN_ROOT itself, its files, own slug, skill-*); `answer_key` flags any
   reference to `<RUN_ROOT>.key/`. A `cd` inside a Bash command is not followed.
 - A non-baseline run without a transcript is noted `no_transcript` and kept out of the
   headline metrics (counted as `n_no_audit`).
@@ -177,6 +177,39 @@ def _refs(s, forms):
     return False
 
 
+def _rel_parts(path, forms):
+    """Components of `path` below the first matching form (None if not under one)."""
+    if not os.path.isabs(path):
+        return None
+    for c in {path, os.path.realpath(path)}:
+        for f in forms:
+            f = f.rstrip(os.sep)
+            if c == f:
+                return []
+            if c.startswith(f + os.sep):
+                return [x for x in c[len(f):].split(os.sep) if x]
+    return None
+
+
+def _own_slug(run_dir, root_forms):
+    if not run_dir or not root_forms:
+        return None
+    parts = _rel_parts(os.path.normpath(os.path.abspath(run_dir)), root_forms)
+    return parts[0] if parts else None
+
+
+def _other_target_path(path, root_forms, own_slug):
+    """True for a path under <RUN_ROOT>/<slug>/ where <slug> is another target's top-level
+    directory (not this run's slug, not a skill-* snapshot, not a RUN_ROOT file)."""
+    parts = _rel_parts(path, root_forms)
+    if not parts:
+        return False
+    top = parts[0]
+    if top == own_slug or top.startswith("skill-"):
+        return False
+    return len(parts) >= 2 or "." not in top
+
+
 def _strings(x):
     if isinstance(x, str):
         yield x
@@ -285,9 +318,9 @@ def leak_audit(transcript_text, corpus_root, export_names, actual, estimate, val
     uses, results, structured = _blocks(transcript_text or "")
     price_res = _price_re(actual)
     local = _forms(bundle_dir, run_dir)
-    own = _forms(bundle_dir, run_dir, skill_dir)
-    corpus_forms = _forms(corpus_root, *(export_dirs or []))
     root_forms = _forms(run_root)
+    own_slug = _own_slug(run_dir, root_forms)
+    corpus_forms = _forms(corpus_root, *(export_dirs or []))
     key_forms = _forms(key_dir)
     cwd = os.path.normpath(os.path.abspath(run_dir)) if run_dir else None
     counted = {}
@@ -317,11 +350,10 @@ def leak_audit(transcript_text, corpus_root, export_names, actual, estimate, val
         # names are not checked (bundle exports share names like <gush>.xls)
         if _refs(s, corpus_forms) or any(_under(p, corpus_forms) for p in paths):
             hit("corpus_path", name, _snip(s))
-        if root_forms:
-            for p in paths:
-                if _under(p, root_forms) and not _under(p, own):
-                    hit("run_root_path", name, p)
-                    break
+        for p in paths:
+            if _other_target_path(p, root_forms, own_slug):
+                hit("run_root_path", name, p)
+                break
         if key_forms and (_refs(s, key_forms) or any(_under(p, key_forms) for p in paths)):
             hit("answer_key", name, _snip(s))
         if tools == "offline" and (name in ("WebSearch", "WebFetch") or "govmap" in cmd):

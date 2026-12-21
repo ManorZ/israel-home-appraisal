@@ -11,7 +11,7 @@ This run is non-interactive. Wherever the skill pauses for the user, take the an
 
 Skip Phase 8 (the dashboard).
 
-Write `estimate.json` to `{OUTPUT_PATH}` in exactly this shape (replace the example values with yours; `bands` must contain mu, sigma_total must be positive, method weights sum to 1):
+Write `estimate.json` to `{OUTPUT_PATH}` in exactly this shape (replace the example values with yours; `bands` must contain mu, sigma_total must be positive, method weights sum to 1). Each method `id` must be exactly one of M1, M2, M3, M4, M5, M6, M7 (the skill's method catalog); merge sub-variants of a method into one entry (no `M1b`):
 
 ```json
 {ESTIMATE_EXAMPLE}

@@ -184,17 +184,33 @@ def paudit(text, tools="full", skill_dir=SK, export_dirs=None, **kw):
 class PathAuditTests(unittest.TestCase):
     """C1/I2/I3/M5/P1/P3: run-root, answer-key, export-dir, Skill-tool and network checks."""
 
-    def test_bash_dotdot_manifest_is_run_root_path(self):
-        r = paudit(jl(use("Bash", {"command": "cat ../../../manifest.json"})))
+    def test_bash_dotdot_sibling_bundle_is_run_root_path(self):
+        r = paudit(jl(use("Bash", {"command": "cat ../../../t2/bundle/context.json"})))
         self.assertIn("run_root_path", r["leak"])
         self.assertTrue(any(e["reason"] == "run_root_path" and e["tool"] == "Bash"
                             for e in r["evidence"]))
+
+    def test_bash_dotdot_manifest_not_flagged(self):
+        r = paudit(jl(use("Bash", {"command": "cat ../../../manifest.json"})))
+        self.assertNotIn("run_root_path", r["leak"])
+
+    def test_own_slug_and_root_refs_not_flagged(self):
+        w = {"file_path": RD + "/outputs/g.py", "content": "B = '%s/t1/'\nglob(B+'bundle/exports/*')" % ROOT}
+        self.assertNotIn("run_root_path", paudit(jl(use("Write", w)))["leak"])
+        for cmd in ("ls %s" % ROOT, "cat %s/manifest.json" % ROOT, "cat %s/workflow_args.json" % ROOT):
+            self.assertNotIn("run_root_path", paudit(jl(use("Bash", {"command": cmd})))["leak"], cmd)
+
+    def test_other_slug_read_and_cd_flag(self):
+        r = paudit(jl(use("Read", {"file_path": ROOT + "/t2/bundle/exports/1.xls"})))
+        self.assertIn("run_root_path", r["leak"])
+        cmd = "cd %s && cat t2/bundle/context.json" % ROOT
+        self.assertIn("run_root_path", paudit(jl(use("Bash", {"command": cmd})))["leak"])
 
     def test_read_other_slug_via_dotdot_is_run_root_path(self):
         r = paudit(jl(use("Read", {"file_path": RD + "/../../../t2/bundle/exports/x.xls"})))
         self.assertIn("run_root_path", r["leak"])
         r = paudit(jl(use("Read", {"file_path": RD + "/../../manifest.json"})))
-        self.assertIn("run_root_path", r["leak"])
+        self.assertNotIn("run_root_path", r["leak"])
 
     def test_dotdot_resolution_not_local_for_price(self):
         t = jl(use("Read", {"file_path": RD + "/../../../t2/notes.txt"}), res("4250000"))
@@ -209,11 +225,11 @@ class PathAuditTests(unittest.TestCase):
         cmd = "python3 %s/scripts/valuation.py %s/exports/90101.xls > out.json" % (SK, BD)
         self.assertEqual(paudit(jl(use("Bash", {"command": cmd})))["leak"], [])
 
-    def test_other_skill_snapshot_is_run_root_path(self):
+    def test_skill_snapshots_not_run_root_path(self):
         r = paudit(jl(use("Read", {"file_path": ROOT + "/skill-old_skill/SKILL.md"})))
-        self.assertIn("run_root_path", r["leak"])
+        self.assertNotIn("run_root_path", r["leak"])
         r = paudit(jl(use("Read", {"file_path": SK + "/SKILL.md"})), skill_dir=None)
-        self.assertIn("run_root_path", r["leak"])
+        self.assertNotIn("run_root_path", r["leak"])
 
     def test_answer_key(self):
         r = paudit(jl(use("Read", {"file_path": KEY + "/key.json"})))
@@ -253,16 +269,16 @@ class PathAuditTests(unittest.TestCase):
         cmd = ("cd %s/skill-with_skill; ls -R . | head -60; "
                "head -c 3000 ../g7790-p212-s2-2026-10-13/bundle/exports/7790.xls" % ROOT)
         r = S.leak_audit(jl(use("Bash", {"command": cmd})), "/secret/corpus", [], ACTUAL, est(),
-                         D, "full", own_bd, ROOT + "/skill-with_skill", run_root=ROOT,
+                         D, "full", own_bd, ROOT + "/g7790-p212-s2-2026-10-13/with_skill/run-1", run_root=ROOT,
                          skill_dir=SK, key_dir=KEY)
         self.assertNotIn("run_root_path", r["leak"])
 
-    def test_cd_then_dotdot_other_file_is_run_root_path(self):
-        cmd = "cd %s/skill-with_skill && cat ../manifest.json" % ROOT
+    def test_cd_then_dotdot_other_slug_is_run_root_path(self):
+        cmd = "cd %s/skill-with_skill && cat ../t2/bundle/context.json" % ROOT
         self.assertIn("run_root_path", paudit(jl(use("Bash", {"command": cmd})))["leak"])
 
-    def test_cd_dotdot_chain_reaches_run_root(self):
-        cmd = "cd ..; cd ..; cd ..; cat manifest.json"
+    def test_cd_dotdot_chain_reaches_other_slug(self):
+        cmd = "cd ..; cd ..; cd ..; cat t2/bundle/context.json"
         self.assertIn("run_root_path", paudit(jl(use("Bash", {"command": cmd})))["leak"])
 
     def test_cd_into_own_bundle_not_flagged(self):
@@ -479,7 +495,7 @@ class RunTests(unittest.TestCase):
         kp = self.root.rstrip(os.sep) + ".key/key.json"
         t = jl(use("Read", {"file_path": kp}), res("{}"))
         self.run_dir("t1", "with_skill", est(mu=4_400_000), transcript=t)
-        t2 = jl(use("Bash", {"command": "cat ../../../manifest.json"}), res("{}"))
+        t2 = jl(use("Bash", {"command": "cat ../../../t2/bundle/context.json"}), res("{}"))
         d2 = os.path.join(self.root, "t1", "with_skill", "run-2")
         os.makedirs(os.path.join(d2, "outputs"))
         with open(os.path.join(d2, "transcript.jsonl"), "w") as fh:
