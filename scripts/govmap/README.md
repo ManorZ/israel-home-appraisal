@@ -28,6 +28,7 @@ Run from the working folder of the appraisal (outputs land there):
 | ITEM | What it does |
 |---|---|
 | `12345/67` | Parcel search → click the parcel's own search point → `parcel_card` (`שטח רשום`, `סטטוס`) + `block_card` (the גוש card; every card read is also in `all_cards`). Fallback clicks; a card is accepted only if גוש and חלקה match. |
+| `gush:12345` | Phase 1 boundary check. Switches on `רשויות מקומיות` + `שכונות`, searches the gush, fits the map to it, samples a 5 × 5 grid inside it and returns `block_card` and `boundary_check`: `authorities_interior` / `neighbourhoods_interior` (counts over interior points only), `authorities_at_edges_only`, `crosses_authority` and `needs_review`. With `--visual`, writes `DIR/gush_<g>_panel.png` (streets with boundaries + aerial of the whole gush). About a minute per gush. An authority that only touches the gush edge also sets `needs_review`, on purpose: the user decides the scope, so a flagged gush blocks Gate 1 until they do. |
 | `addr:<street> 12א <town>` | Address search → exact address point → switches the `חלקות` layer on → click that point → the parcel card the address sits on (**address → parcel**). Also lists all `address_candidates` returned. `block_card` is `null` here (only the `חלקות` layer is on); the גוש number is on the parcel card. |
 
 Address phrasing: use GovMap's official town name (the municipal name, often hyphenated) and attach
@@ -55,6 +56,7 @@ footprints, parcel numbers) and the **`תצלום אויר`** basemap (aerial ph
 - In `out.json` → `visual`: scale (`m_per_px`), box pixels, `pool_like_m2` and `pool_cue`
   (`pool` ≥ 8 m², `check` ≥ 3 m², else `none`) from the largest blue-water blob inside the box.
   This is a cue only: shade, tarps and blue roofs give false hits, covered pools give misses.
+- `orthophoto_year`: the aerial photo's vintage as GovMap labels it (`<year> אופק צילומי אוויר`), or `null`.
 
 The tool does **not** interpret the imagery. Read the panels (house numbers, dwelling count, pool,
 storage, garden, parking, pergolas, extensions) as described in `references/govmap_reading.md`, and

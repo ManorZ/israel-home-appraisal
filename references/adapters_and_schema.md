@@ -29,10 +29,14 @@ Every external call implements a uniform envelope:
     ],
     "excluded_neighbor_scopes": [
       { "gush": 0, "exclude_label": "", "reason": "cross_settlement_boundary" }
+    ],
+    "boundary_check": [
+      { "gush": 0, "authorities_interior": { "<authority>": 0 }, "neighbourhoods_interior": {}, "authorities_at_edges_only": [], "crosses_authority": false, "needs_review": false, "frame": "path/to/gush_<g>_panel.png" }
     ]
   }
   ```
 - **Manual fallback:** Guided prompt on `https://www.govmap.gov.il` (`חלקות` layer) + cross-check on `https://www.nadlan.gov.il`.
+- **Bundled tool:** `scripts/govmap/govmap_parcels.py`: `addr:` items resolve address → parcel; `gush:` items sample the local-authority (`רשויות מקומיות`) and neighbourhood (`שכונות`) layers inside each gush to fill `boundary_check`. Interior samples only; the authority layer is not fully statutory, so `crosses_authority` or `needs_review` goes to the user, who sets the include/exclude scopes.
 - **Future MCP/API hook:** GovMap search/parcel API (`api.govmap.gov.il`) + spatial polygon intersection against CBS municipal-boundary shapefile.
 
 ### 1.2 `fetch_tax_deals`
@@ -278,6 +282,99 @@ The Phase 8 HTML dashboard generator consumes **one single normalized JSON objec
   - Fair-close `netMu × [1 - close_low_pct, 1 + close_high_pct]`; walk-away `netMu × (1 + walk_away_pct)`, capped at `rebuild_ceiling.low_nis` when `cap_walk_away_at_rebuild` is true, and rounded to the nearest step unless that would exceed `rebuild_ceiling.low_nis`, in which case it is rounded **down** (never above `rebuild_ceiling.low_nis`); every other endpoint rounds to the nearest step.
   - Seller (`user_role = seller`): Listing Anchor `netMu × [1 + listing_low_pct, 1 + listing_high_pct]` = `[1.04, 1.08]`, Realistic Closing Band reuses `close_*_pct` = `[0.98, 1.02]`, Minimum Floor `netMu × (1 - seller_floor_pct)` = `0.95`.
   - `round_step_nis` follows the price tier of the live `netMu`: `50000` if `netMu >= 3M ₪`, `25000` for `1.5M–3M ₪`, `10000` below `1.5M ₪`. The bundle stores the step for the build-time `netMu`; the dashboard recomputes the tier live from `netMu`. Pick it again whenever `netMu` changes, because a CapEx edit can move the value into another tier.
+
+---
+
+## 2A. Subject Record `subject.json` (Phase 1 + Phase 5A)
+
+The subject record is written in Phase 1 and completed in Phase 5A. It feeds `APPRAISAL_BUNDLE.subject` (`lot_sqm` = `lot_share_sqm.value`, `built_sqm`, `rooms`, `year_built`). It holds what is known, what is assumed and what is still waiting for the user, so that nothing pending is mistaken for a fact.
+
+**Field object.** Every identity, category, dwelling, lot and physical field is `{ "value", "status", "provenance", "source" }`:
+- `status`:
+  - `confirmed`: needs a `value` and a `provenance`.
+  - `pending`: `value` is `null`; the question goes in `open_questions`.
+  - `assumed`: a placeholder the valuation may use; `provenance` must be `user_estimate`.
+- `provenance`: one of the four SKILL.md tiers, or `null` while pending.
+- `source`: where the value came from (`govmap_card`, `govmap_tool`, `user`, `tabu`, `tax_export`, `building_file`, ...).
+
+**Example** (synthetic; valid):
+```json
+{
+  "schema_version": "subject_record/1",
+  "gate1_passed": true,
+  "gate1_blockers": [],
+  "district": "<CBS district, e.g. מרכז>",
+  "identity": {
+    "gush": { "value": 90031, "status": "confirmed", "provenance": "verified_doc", "source": "govmap_card" },
+    "sub_gush": { "value": 0, "status": "confirmed", "provenance": "verified_doc", "source": "govmap_card" },
+    "parcel": { "value": 8, "status": "confirmed", "provenance": "verified_doc", "source": "govmap_card" },
+    "sub_parcel": { "value": null, "status": "pending", "provenance": null, "source": "not on the GovMap card; from tax export or tabu" },
+    "registered_lot_sqm": { "value": 920, "status": "confirmed", "provenance": "verified_doc", "source": "govmap_card" },
+    "cadastre_status": { "value": "settled", "status": "confirmed", "provenance": "verified_doc", "source": "govmap_card" }
+  },
+  "address": {
+    "given_by_user": "<street> 22, <town>",
+    "number_on_site": "22",
+    "govmap_labels_on_parcel": ["22"],
+    "address_search_parcel": "90031/8"
+  },
+  "property_category": { "value": "duplex", "status": "confirmed", "provenance": "user_observed", "source": "user" },
+  "dwellings_on_parcel": {
+    "value": 2, "status": "confirmed", "provenance": "user_observed", "source": "user (aerial photo)",
+    "cues": ["two rear balconies", "two pergolas", "two carport roofs"]
+  },
+  "lot_share_sqm": {
+    "value": 460, "status": "assumed", "provenance": "user_estimate", "source": "user: assume equal split",
+    "method": "equal_split",
+    "sensitivity": [ { "share_pct": 40, "lot_sqm": 368 }, { "share_pct": 50, "lot_sqm": 460 }, { "share_pct": 60, "lot_sqm": 552 } ]
+  },
+  "physical": {
+    "built_sqm": { "value": 230, "status": "assumed", "provenance": "user_estimate", "source": "user" },
+    "rooms": { "value": null, "status": "pending", "provenance": null, "source": "ask user / tax export" },
+    "year_built": { "value": 1993, "status": "assumed", "provenance": "user_estimate", "source": "user", "range": [1991, 1995] },
+    "features": { "pool": false, "parking": "carport", "mamad": true, "basement": null, "storage": null }
+  },
+  "boundary_check": {
+    "gushim": [
+      { "gush": 90031, "authorities_interior": { "<town>": 12 }, "authorities_at_edges_only": [], "crosses_authority": false, "needs_review": false, "user_decision": "" }
+    ]
+  },
+  "conflicts": [
+    {
+      "code": "DWELLING_COUNT_CONFLICT", "status": "resolved", "resolved_by": "user",
+      "evidence": [ { "source": "govmap streets labels", "says": "one label (22), one building" },
+                    { "source": "user (aerial photo)", "says": "two homes: two balconies, two pergolas, two carport roofs" } ],
+      "resolution": "two dwellings (user_observed)"
+    }
+  ],
+  "open_questions": [],
+  "dd_items": [ "Confirm how the 920 m² is split in the נסח טאבו / הסכם שיתוף (equal split assumed)." ]
+}
+```
+
+**Rules** (`scripts/validate_subject.py` checks them; they restate SKILL.md, which wins if they ever differ):
+- `lot_share_sqm.method` is one of:
+  - `whole`: one dwelling;
+  - `equal_split`: registered area ÷ dwellings;
+  - `measured`: fence line or plan measured on GovMap;
+  - `registry`: from the `נסח טאבו` / `הסכם שיתוף`.
+
+  `equal_split` and `measured` are never `confirmed` or `verified_doc`. When used for valuation they are `assumed` / `user_estimate`. They then need a `sensitivity` with at least one smaller and one larger share, plus a `dd_items` entry to confirm the split.
+- While a `DWELLING_COUNT_CONFLICT` is `open`, or `dwellings_on_parcel` is `pending`, `lot_share_sqm` stays `pending` (unless the method is `whole`).
+- `lot_share_sqm.value` never exceeds `registered_lot_sqm`.
+- Every conflict (`ADDRESS_PARCEL_MISMATCH`, `DWELLING_COUNT_CONFLICT`):
+  - lists at least two pieces of evidence, each with its source;
+  - is `resolved` only by the `user` or a `document`, never by inference;
+  - while `open`, has its question in `open_questions`.
+- `gate1_passed: true` requires all of:
+  - `gush` and `parcel` `confirmed`;
+  - no open `ADDRESS_PARCEL_MISMATCH`;
+  - a `user_decision` on every `boundary_check` gush that `needs_review`.
+- `boundary_check.gushim[]` comes from the bundled tool's `gush:` items (`scripts/govmap/README.md`) or from the user's manual boundary check.
+- `gate1_blockers` lists what still stops Gate 1, such as a scope decision, `sub_parcel` or the nadlan cross-check. It must be empty when `gate1_passed` is `true`.
+- `district` is the CBS district used for the index (Phase 3).
+- A field may carry a `range` (`[low, high]`) when the answer is approximate ("early 1990s"); `value` is then the point used.
+- Extra keys are allowed for detail, for example `geometry_5a` with the per-parcel fields of `references/govmap_reading.md` §7. The keys above are required.
 
 ---
 

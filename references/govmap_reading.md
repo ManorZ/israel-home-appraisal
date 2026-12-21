@@ -41,7 +41,7 @@ Frame each parcel with its boundary visible and a margin around it. Read the str
 | **Location** | Corner, arterial road, open field edge | Location adjustments and DD |
 
 **Image pitfalls:**
-- Orthophotos are not dated in the card: the image may predate an extension or a demolition.
+- Orthophotos are not dated in the card: the image may predate an extension or a demolition. GovMap shows the photo vintage while the aerial basemap is on (`<year> אופק צילומי אוויר`); the bundled tool records it as `orthophoto_year`. Compare it with the sale dates of the comps.
 - Trees, shadows and pergolas hide outlines. A selection highlight tints colours, so do not read pool colour inside a tinted selection.
 - An automatic colour test (for example a blue-blob area threshold) is a cue to look again, not a finding. Confirm each hit, and each "none" on a high-value comp, by eye.
 
@@ -77,7 +77,22 @@ Frame each parcel with its boundary visible and a margin around it. Read the str
 - A comp with a pool, a large outbuilding or visible post-sale construction that the subject lacks (or the reverse) is listed as an unadjusted amenity difference. Adjust for it only with an evidence-based coefficient. State the direction of the bias either way.
 - A parcel whose labels show more homes than the deal implies (for example five numbers on one building, recorded as a duplex) is flagged for verification before it is used as a comp.
 
-## 6. Output fields (per parcel)
+## 6. Gush frames (Phase 1 boundary check)
+
+A gush frame shows the whole gush:
+- highlighted polygon: the gush;
+- brown lines: local-authority boundaries (`רשויות מקומיות`);
+- blue lines: neighbourhoods (`שכונות`);
+- a streets frame and an aerial frame side by side.
+
+Read it for:
+- **Another authority inside or along the gush:** an authority boundary through the gush, or a second settlement's houses inside it, means the gush is shared. Its parcels need an include/exclude range set by the user.
+- **Land use inside the gush:** agricultural fields, industry, commercial or public zones and new-construction areas. These become excluded parcel ranges, or a separate sub-area for comps.
+- **Neighbourhood split:** an older core vs a newer expansion inside one gush can carry different price levels. Note it for the comps (sub-area premium).
+
+The tool samples a grid of points and counts only *interior* points (where the target gush is the only gush at the click). An authority seen only at the edge is listed in `authorities_at_edges_only` and sets `needs_review`, not `crosses_authority`. The authority layer is not fully statutory, so the frame and the counts are evidence for the user's decision, never the decision itself.
+
+## 7. Output fields (per parcel)
 
 `labels_on_parcel`, `buildings_visible`, `dwellings_read` (+ `dwelling_cues`), `pool_cue`, `outbuildings`, `parking`, `notes`, `source` (user paste, screenshot or tool capture). For the subject, also record:
 - `dwellings_on_parcel` and its provenance;

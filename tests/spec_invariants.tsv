@@ -475,3 +475,17 @@ routing_bundled_govmap_tool	S	**Bundled GovMap tool (`resolve_parcel`, `fetch_pa
 routing_govmap_ask_install	S	Use it when Python and network access are available (ask before the one-time install); otherwise use the manual GovMap prompts.	c14: tool use is conditional, install needs consent, manual fallback kept
 routing_govmap_tool_not_decider	S	the tool prepares evidence, it does not decide the dwelling count or the subject parcel.	c14: tool output never settles dwelling count / subject parcel
 gov_bundled_tool_pointer	G	the bundled tool is `scripts/govmap/govmap_parcels.py`	c14: guide points at the bundled tool
+phase1_gush_tool_boundary	S	**With the bundled GovMap tool:** run one `gush:<number>` item per candidate gush.	c16: Phase 1 boundary check can use the tool's gush mode
+phase1_gush_review_to_user	S	A gush flagged `crosses_authority` or `needs_review` (another authority inside or at its edge) goes to the user with the frame, to set the parcel ranges	c16: a flagged gush is decided by the user
+gate1_subject_record	S	**Subject record:** write `subject.json` per `references/adapters_and_schema.md` §2A at Gate 1, and complete it after Phase 5A.	c16: subject.json follows the §2A schema
+gate1_validate_subject	S	Run `python3 scripts/validate_subject.py subject.json` both times, and fix every error before moving on.	c16: subject record validated at Gate 1 and after 5A
+schema_subject_record_section	A	## 2A. Subject Record `subject.json` (Phase 1 + Phase 5A)	c16: subject record schema section
+schema_subject_status_enum	A	`confirmed`: needs a `value` and a `provenance`.	c16: field status semantics
+schema_split_never_confirmed	A	`equal_split` and `measured` are never `confirmed` or `verified_doc`.	c16: unverified split cannot be confirmed
+schema_gate1_requires	A	`gate1_passed: true` requires all of:	c16: Gate 1 preconditions in the record
+schema_resolve_parcel_boundary	A	`gush:` items sample the local-authority (`רשויות מקומיות`) and neighbourhood (`שכונות`) layers inside each gush to fill `boundary_check`	c16: resolve_parcel boundary_check from the tool
+gov_gush_frames_section	G	## 6. Gush frames (Phase 1 boundary check)	c16: guide covers gush frames
+gov_gush_interior_only	G	An authority seen only at the edge is listed in `authorities_at_edges_only` and sets `needs_review`, not `crosses_authority`.	c16: edge samples do not fake a crossing
+gov_orthophoto_year	G	the bundled tool records it as `orthophoto_year`	c16: photo vintage recorded
+phase5a_conflict_answered_upfront	S	If the user already gave the dwelling count with its cues before you asked, record the conflict as resolved by the user and do not pause again.	c16: no redundant pause when the user answered up front
+schema_gate1_blockers	A	`gate1_blockers` lists what still stops Gate 1	c16: Gate 1 blockers recorded in the record

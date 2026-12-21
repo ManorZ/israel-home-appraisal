@@ -22,6 +22,7 @@ israel-home-appraisal/
 │   ├── dashboard_blueprint.md
 │   └── govmap_reading.md
 ├── scripts/
+│   ├── validate_subject.py  # checks subject.json (schema: references/adapters_and_schema.md §2A)
 │   └── govmap/            # bundled GovMap headless-browser tool
 │       ├── govmap_parcels.py
 │       ├── README.md
@@ -37,7 +38,8 @@ israel-home-appraisal/
 | `references/adapters_and_schema.md` | Pluggable adapter contracts (`manual`, `web_search`, `mcp`, `api`, `scraper`), canonical `APPRAISAL_BUNDLE` JSON schema, and reference forensic cleaning pseudocode. |
 | `references/dashboard_blueprint.md` | Single-file RTL/LTR interactive HTML dashboard spec (3 tabs + print-PDF mode, Gross/Net SVG Forest Plot, 4 separated What-If cards, live JS math engine, and QA checklist). |
 | `references/govmap_reading.md` | How to read GovMap parcel cards, house-number labels and aerial photos: dwelling count, pools/storage/parking, dwelling-count conflicts, unverified lot splits. |
-| `scripts/govmap/` | Bundled headless-browser GovMap tool (parcel cards, address → parcel, streets + aerial frames, pool cue). One-time `bash scripts/govmap/setup.sh` (Playwright + Chromium in a private venv). |
+| `scripts/validate_subject.py` | Stdlib validator for the Phase 1 / 5A subject record `subject.json` (confirmed / pending / assumed fields, conflicts, Gate 1). |
+| `scripts/govmap/` | Bundled headless-browser GovMap tool (parcel cards, address → parcel, whole-gush boundary check, streets + aerial frames, pool cue, photo year). One-time `bash scripts/govmap/setup.sh` (Playwright + Chromium in a private venv). |
 
 ---
 

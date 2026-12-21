@@ -106,6 +106,48 @@ class GovmapToolHelpers(unittest.TestCase):
         self.assertIs(self.t.block_card([parcel, block], parcel), block)
         self.assertIsNone(self.t.block_card([parcel], parcel))
 
+    def test_grid_points(self):
+        pts = self.t.grid_points([0, 0, 10, 20], n=2)
+        self.assertEqual(pts, [(2.5, 5.0), (7.5, 5.0), (2.5, 15.0), (7.5, 15.0)])
+
+    def test_gush_boundary_summary_interior_only(self):
+        G = lambda n: {"_layer": "גושים", "מספר גוש": n}
+        A = lambda name: {"_layer": "רשויות מקומיות", "שם רשות": name}
+        N = lambda name, town: {"_layer": "שכונות", "שם שכונה/אזור": name, "שם ישוב": town}
+        samples = [
+            [G(100), A("Town A"), N("Old", "Town A")],          # interior
+            [G(100), A("Town A")],                              # interior
+            [G(100), G(101), A("Town A"), A("Council B")],      # edge: neighbour gush + authority
+            [G(102), A("Council B")],                           # outside the gush
+        ]
+        s = self.t.summarize_gush_samples(100, samples)
+        self.assertEqual((s["samples_in_gush"], s["interior_samples"]), (3, 2))
+        self.assertEqual(s["authorities_interior"], {"Town A": 2})
+        self.assertEqual(s["neighbourhoods_interior"], {"Old (Town A)": 1})
+        self.assertEqual(s["authorities_at_edges_only"], ["Council B"])
+        self.assertFalse(s["crosses_authority"])
+        self.assertTrue(s["needs_review"])                      # an edge-only authority goes to the user
+
+    def test_gush_crossing_authority(self):
+        G = lambda n: {"_layer": "גושים", "מספר גוש": n}
+        A = lambda name: {"_layer": "רשויות מקומיות", "שם רשות": name}
+        s = self.t.summarize_gush_samples("100", [[G(100), A("Town A")], [G(100), A("Council B")]])
+        self.assertTrue(s["crosses_authority"] and s["needs_review"])
+        self.assertFalse(self.t.summarize_gush_samples(100, [[G(100), A("Town A")]])["needs_review"])
+        self.assertTrue(self.t.summarize_gush_samples(100, [])["needs_review"])   # no interior sample -> review
+
+    def test_orthophoto_label(self):
+        self.assertEqual(self.t.parse_orthophoto_label("... 2026 אופק צילומי אוויר ..."), 2026)
+        self.assertIsNone(self.t.parse_orthophoto_label("no label"))
+
+    def test_rescore_skips_gush_entries(self):
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "out.json")
+            with open(path, "w") as fh:
+                json.dump([{"query": "gush:100", "visual": {"panel": "x.png", "gush_box_px": [0, 0, 1, 1]}}], fh)
+            self.t.rescore(path)          # must not try to open images for gush entries
+
 
 if __name__ == "__main__":
     unittest.main()
