@@ -492,3 +492,7 @@ schema_gate1_blockers	A	`gate1_blockers` lists what still stops Gate 1	c16: Gate
 gov_detail_zoom_limit	G	GovMap's aerial imagery stops at zoom 20 (about 0.15 m/px). Read small cues on the tool's `aerial_detail` crop	c17: read small cues on the native-zoom detail crop; enlargement adds no detail
 gov_gush_subject_marker	G	the subject and any other marked parcel appear as red markers	c17: gush frame marks the subject
 phase1_gush_subject_marked	S	with the subject marked when it is in the same run	c17: Phase 1 gush frame shows the subject
+phase1_nadlan_tools	S	`scripts/nadlan/crosscheck.py` compares the subject with the deal rows and writes `cross_checks.nadlan` into `subject.json`.	c18: nadlan cross-check is tooled and recorded
+phase1_nadlan_no_bypass	S	**When nadlan's anti-bot check hides the deals (`deals_status: needs_browser`):** do not try to get past it.	c18: the anti-bot check is never circumvented
+phase1_nadlan_letters_to_user	S	A plain number that nadlan lists only with letters (`12א`, `12ב`) goes to the user; never pick a letter yourself.	c18: lettered address variants are the user's call
+schema_nadlan_gate1	A	Gate 1 needs `done` + `pass`, `no_deals` or `waived_by_user`, with the address matching.	c18: Gate 1 requires the nadlan cross-check

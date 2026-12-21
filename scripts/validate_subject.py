@@ -15,6 +15,8 @@ STATUSES = {"confirmed", "pending", "assumed"}
 CATEGORIES = {"detached", "duplex", "condo", "garden_apt", "penthouse", "plot"}
 LOT_METHODS = {"whole", "equal_split", "measured", "registry"}
 CONFLICT_CODES = {"ADDRESS_PARCEL_MISMATCH", "DWELLING_COUNT_CONFLICT"}
+NADLAN_STATUSES = {"pending", "address_only", "done", "no_deals", "waived_by_user"}
+NADLAN_VERDICTS = {"pass", "fail", "insufficient"}
 SPLIT_DOC_WORDS = ("נסח טאבו", "הסכם שיתוף", "tabu", "co-ownership")
 
 IDENTITY_FIELDS = ("gush", "sub_gush", "parcel", "sub_parcel", "registered_lot_sqm", "cadastre_status")
@@ -107,6 +109,26 @@ def validate(rec):
             warnings.append(f"boundary_check.gushim[{i}] (gush {b.get('gush')}) needs review: record the user's "
                             "decision on included / excluded parcel ranges")
 
+    # nadlan.gov.il cross-check (SKILL.md Phase 1 step 4)
+    nad = (rec.get("cross_checks") or {}).get("nadlan")
+    nad_ok = False
+    if nad is not None:
+        st = nad.get("status")
+        if st not in NADLAN_STATUSES:
+            errors.append(f"cross_checks.nadlan.status: {st!r} not in {sorted(NADLAN_STATUSES)}")
+        if st == "done" and nad.get("verdict") not in NADLAN_VERDICTS:
+            errors.append(f"cross_checks.nadlan.verdict: {nad.get('verdict')!r} not in {sorted(NADLAN_VERDICTS)}")
+        if st in ("no_deals", "waived_by_user") and not nad.get("source"):
+            errors.append("cross_checks.nadlan: say who established no_deals / the waiver in 'source'")
+        addr = nad.get("address") or {}
+        bad = [k for k in ("house_num_ok", "letter_ok", "settlement_ok") if addr.get(k) is False]
+        if bad and "ADDRESS_PARCEL_MISMATCH" not in {c.get("code") for c in conflicts}:
+            errors.append(f"cross_checks.nadlan address disagrees ({', '.join(bad)}): record an ADDRESS_PARCEL_MISMATCH")
+        if st == "done" and nad.get("verdict") == "fail":
+            warnings.append("cross_checks.nadlan verdict fail: the subject's traits do not match its parcel's deals; "
+                            "raise it with the user")
+        nad_ok = (st in ("no_deals", "waived_by_user") or (st == "done" and nad.get("verdict") == "pass")) and not bad
+
     # Gate 1
     blockers = rec.get("gate1_blockers")
     if blockers is not None and not isinstance(blockers, list):
@@ -121,6 +143,9 @@ def validate(rec):
                 errors.append(f"gate1_passed with identity.{k} not confirmed")
         if "ADDRESS_PARCEL_MISMATCH" in open_codes:
             errors.append("gate1_passed with an open ADDRESS_PARCEL_MISMATCH: the user must resolve it first")
+        if not nad_ok:
+            errors.append("gate1_passed without a completed nadlan cross-check (cross_checks.nadlan: done + pass, "
+                          "no_deals, or waived_by_user, with the address matching)")
         for i, b in enumerate((rec.get("boundary_check") or {}).get("gushim") or []):
             if b.get("needs_review") and not b.get("user_decision"):
                 errors.append(f"gate1_passed with boundary_check.gushim[{i}] unreviewed")
