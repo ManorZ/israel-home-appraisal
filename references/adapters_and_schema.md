@@ -36,12 +36,12 @@ Every external call implements a uniform envelope:
 - **Future MCP/API hook:** GovMap search/parcel API (`api.govmap.gov.il`) + spatial polygon intersection against CBS municipal-boundary shapefile.
 
 ### 1.2 `fetch_tax_deals`
-- **Input:** `{ gush_list: number[], date_from: "YYYY-MM-DD", date_to: "YYYY-MM-DD", property_filter: "residential_all|all_types", role: "primary|proxy_trend" }`
+- **Input:** `{ gush_list: number[], date_from: "YYYY-MM-DD", date_to: "YYYY-MM-DD", property_filter: "residential_all|all_types", source_role: "primary|trend_proxy" }`
 - **Output:** Array of raw normalized rows matching exact Tax Authority fields:
   ```json
   {
     "source_file": "",
-    "role": "primary|proxy_trend",
+    "source_role": "primary|trend_proxy",
     "gush_raw": "",
     "gush": 0,
     "parcel": 0,
@@ -58,6 +58,7 @@ Every external call implements a uniform envelope:
   }
   ```
 - **Critical rule:** Never filter by `settlement_label_raw` during extraction. Query strictly by `gush` number.
+- **Export format:** the secapp `.xls` download is usually an HTML table (UTF-8 with BOM), not a spreadsheet: parse it as HTML (one header row, then 10 cells per row in the order `גוש חלקה`, `יום מכירה`, `תמורה מוצהרת בש"ח`, `שווי מכירה בש"ח`, `מהות`, `חלק נמכר`, `ישוב`, `שנת בניה`, `שטח`, `חדרים`). The key cell reads `GGGGGG-PPPP-SSS-SS` → `gush`, `parcel`, `sub_parcel` (zero-padded; the 2-digit suffix stays only in `gush_raw`); dates are `dd/mm/yyyy`, money has thousands commas, empty numeric cells read as 0. Use a spreadsheet reader only when the file really is `.xls`/`.xlsx`.
 - **Future MCP/API hook:** Automated scraper/MCP wrapper for `secapp.taxes.gov.il` (respecting rate limits & terms) or pre-downloaded local Parquet/CSV archive.
 
 ### 1.3 `fetch_parcel_geometry` (Required for Houses/Duplexes/Plots)
@@ -88,11 +89,12 @@ Every external call implements a uniform envelope:
     "vat_rate": 0.0,
     "vat_effective_date": "YYYY-MM-DD",
     "mas_shevach_single_home_caps": {
-      "YYYY": { "ceiling_nis": 0, "source_url": "" }
+      "YYYY": { "ceiling_nis": 0, "source_url": "", "export_confirmed": false }
     }
   }
   ```
 - **Manual / Web hook:** Search official Israeli Tax Authority / Kol Zchut publications for the relevant years; store exact citation URLs.
+- **Export cross-check:** set `export_confirmed` to true when two or more export rows of that year share one `sale_value` within 1,000 NIS of `ceiling_nis` (SKILL.md Phase 3); otherwise re-check the source before the cap-split detector relies on it.
 
 ### 1.5 `fetch_cbs_index`
 - **Input:** `{ district: string, start_month: "YYYY-MM", end_month: "YYYY-MM" }`
@@ -100,7 +102,7 @@ Every external call implements a uniform envelope:
   ```json
   {
     "series_national": [{ "period": "YYYY-MM", "index": 0.0, "provisional": false }],
-    "series_district": [{ "period": "YYYY-MM", "index": 0.0, "provisional": false }],
+    "series_district": [{ "period": "YYYY-MM", "index": 0.0, "provisional": false, "chain_linked": false }],
     "peak_period_national": "YYYY-MM",
     "peak_period_district": "YYYY-MM",
     "pct_from_peak_national": 0.0,
@@ -110,7 +112,10 @@ Every external call implements a uniform envelope:
   }
   ```
 - **Critical rule:** Store the **full period-by-period series** covering every comparable transaction date so M1/M2 compute exact `r_time(t_comp -> t_latest) = index(t_latest) / index(t_comp) - 1` (never flat per-year haircuts). Track national and district peaks separately.
-- **Future MCP/API hook:** Direct query against CBS public price-index API (`cbs.gov.il`). Note that the latest 3 bi-monthly index publications are marked provisional by CBS.
+- **CBS API (preferred; verify live, endpoints and series codes can change):** `https://api.cbs.gov.il/index/data/price?id=<code>&format=json&download=false&startPeriod=MM-YYYY&endPeriod=MM-YYYY&PageSize=1000`. Find the codes in the catalog (`https://api.cbs.gov.il/index/catalog/chapter?id=aa`, then its subject ids): one national housing price series and six district series (`ירושלים`, `צפון`, `חיפה`, `מרכז`, `תל אביב`, `דרום`). Check the response shape before parsing (when last checked, values sat under `month[0].date[]` as `year`, `month`, `currBase.value`). Fall back to web search or a user-downloaded series file when the API is unreachable.
+- **Chain-linking:** district series start later than national. For a period `t` before the first district value `d0`, use `district(d0) × national(t) / national(d0)` and set `"chain_linked": true` on that entry, so the dashboard can label it.
+- **Bi-monthly convention:** a value labeled month M covers months M and M+1. A sale in month m maps to the mean of the labels covering it (m−1 and m; only the existing one at a series edge), and that mean is `index(t_comp)`.
+- **Future MCP/API hook:** MCP wrapper around the CBS price-index API above (`api.cbs.gov.il`). Flag as provisional the last 3 published values (approximately; follow CBS's own provisional marking).
 
 ### 1.6 `fetch_planning_zoning` & `fetch_tabu_extract` (Due Diligence & Rights)
 - **Output:**
@@ -140,7 +145,7 @@ The Phase 8 HTML dashboard generator consumes **one single normalized JSON objec
     "lang": "he",
     "dir": "rtl",
     "valuation_date": "YYYY-MM-DD",
-    "user_role": "buyer|seller|analyst",
+    "user_role": "buyer|seller|market_check",
     "currency": "ILS",
     "property_category": "detached|duplex|condo|garden_apt|penthouse|plot",
     "density_tier": "dense|moderate|sparse",
@@ -162,7 +167,7 @@ The Phase 8 HTML dashboard generator consumes **one single normalized JSON objec
     "effective_age_yrs": 0,
     "renovation_year": null,
     "renovation_desc": "",
-    "renovation_provenance": "verified_doc|user_observed|broker_verbal|none",
+    "renovation_provenance": "verified_doc|user_observed|broker_verbal|user_estimate|none",
     "asking_price": null,
     "prior_sale": {
       "date": "YYYY-MM-DD",
@@ -171,12 +176,12 @@ The Phase 8 HTML dashboard generator consumes **one single normalized JSON objec
     },
     "visual_notes": [],
     "legal_risk_flags": [
-      { "issue": "", "provenance": "verified_doc|user_observed|broker_verbal", "mitigation": "" }
+      { "issue": "", "provenance": "verified_doc|user_observed|broker_verbal|user_estimate", "mitigation": "" }
     ]
   },
   "macro_modes": [
     {
-      "id": "none|base|district|proxy",
+      "id": "none|base|national|district|proxy",
       "label": "",
       "short_desc": "",
       "cbs_mult": 1.0,
@@ -184,6 +189,7 @@ The Phase 8 HTML dashboard generator consumes **one single normalized JSON objec
       "interpolated_periods": false
     }
   ],
+  "default_macro": "base|district",
   "renovation_model": {
     "default_value": 0,
     "min": 0,
@@ -192,14 +198,16 @@ The Phase 8 HTML dashboard generator consumes **one single normalized JSON objec
     "decay_note": "",
     "method_pass_through": {
       "comps": 1.0,
-      "cohort": 0.0,
+      "cohort": 1.0,
       "cbs": 1.0,
-      "rs_long": 0.0,
-      "residual": 1.0
+      "rs_long": 0.5,
+      "residual": 1.0,
+      "hedonic": 1.0,
+      "yield": 1.0
     }
   },
   "capex_items": [
-    { "id": "", "label": "", "val": 0, "min": 0, "max": 0, "step": 1000, "checked": true, "ref_range": "", "provenance": "user_observed|user_estimate" }
+    { "id": "", "label": "", "val": 0, "min": 0, "max": 0, "step": 1000, "checked": true, "ref_range": "", "provenance": "verified_doc|user_observed|broker_verbal|user_estimate" }
   ],
   "bid_strategy_params": {
     "round_step_nis": 50000,
@@ -209,7 +217,10 @@ The Phase 8 HTML dashboard generator consumes **one single normalized JSON objec
     "close_low_pct": 0.02,
     "close_high_pct": 0.02,
     "walk_away_pct": 0.05,
-    "cap_walk_away_at_rebuild": true
+    "cap_walk_away_at_rebuild": true,
+    "listing_low_pct": 0.04,
+    "listing_high_pct": 0.08,
+    "seller_floor_pct": 0.05
   },
   "rebuild_ceiling": {
     "enabled": true,
@@ -255,13 +266,27 @@ The Phase 8 HTML dashboard generator consumes **one single normalized JSON objec
 }
 ```
 
+**Field rules (they restate `SKILL.md`; if the two ever differ, `SKILL.md` wins):**
+- `meta.user_role`: `buyer` (default), `seller`, or `market_check` (SKILL.md Phase 0 "general market check").
+- Provenance fields (`subject.renovation_provenance`, `legal_risk_flags[].provenance`, `capex_items[].provenance`) use the four SKILL.md tiers, so an invoice-backed CapEx quote can be `verified_doc`. `renovation_provenance` may also be `none`, meaning no renovation claim was made (not a fifth evidence tier).
+- `macro_modes`: ids `none|base|national|district|proxy` with labels `No Cooling` / `Base` / `CBS National` / `CBS District` / `Local Proxy Curve` (SKILL.md Phase 6 Macro Modes); `proxy` only when Phase 5B ran. `base` is `national` without a proxy curve, else the log-blend `r_base = sqrt((1 + r_national)(1 + r_proxy)) - 1`, per comp factor and for `cbs_mult`. `default_macro` is the mode selected on load: `base` when a proxy curve exists, else `district`.
+- `renovation_model.method_pass_through`: share of `R` each method adds (SKILL.md Phase 6 Renovation residual). The values shown assume the renovation came after the prior sale `t0`; set `cohort`, `cbs` and `rs_long` to `0.0` when it came before (`P0` already prices it), and `hedonic` / `yield` to `0.0` when that model already captures renovation.
+- `residual_params.useful_life_yrs` (`50`), `residual_params.floor_pct` (`0.10`), `renovation_model.step` and `capex_items[].step` are `Expert Heuristic` starting points, not baked-in assumptions (SKILL.md Guardrail 3): expose `L` and `f_min` as live sliders, and scale each step to its slider's range.
+- `methods[].source_kind`: `Hybrid` is the token for SKILL.md's `Hybrid (Data + Heuristic)`; display it with the full label.
+- `bid_strategy_params` percentages are offsets from `netMu = μ - CapEx` (SKILL.md Phase 7):
+  - Buyer opening bid `netMu × [1 - open_low_pct, 1 - open_high_pct]`: `0.08 / 0.04` for standard risk; when `elevated_risk` is true set `0.11 / 0.05` (`[0.89, 0.95]`).
+  - Fair-close `netMu × [1 - close_low_pct, 1 + close_high_pct]`; walk-away `netMu × (1 + walk_away_pct)`, capped at `rebuild_ceiling.low_nis` when `cap_walk_away_at_rebuild` is true, and rounded to the nearest step unless that would exceed `rebuild_ceiling.low_nis`, in which case it is rounded **down** (never above `rebuild_ceiling.low_nis`); every other endpoint rounds to the nearest step.
+  - Seller (`user_role = seller`): Listing Anchor `netMu × [1 + listing_low_pct, 1 + listing_high_pct]` = `[1.04, 1.08]`, Realistic Closing Band reuses `close_*_pct` = `[0.98, 1.02]`, Minimum Floor `netMu × (1 - seller_floor_pct)` = `0.95`.
+  - `round_step_nis` follows the price tier of the live `netMu`: `50000` if `netMu >= 3M ₪`, `25000` for `1.5M–3M ₪`, `10000` below `1.5M ₪`. The bundle stores the step for the build-time `netMu`; the dashboard recomputes the tier live from `netMu`. Pick it again whenever `netMu` changes, because a CapEx edit can move the value into another tier.
+
 ---
 
 ## 3. Forensic Cleaning Pseudocode (Reference Implementation)
 
 ```text
 function clean_tax_exports(raw_rows, scopes, statutory_caps):
-    # 1. Exact deduplication
+    # 1. Exact deduplication (first note identical 0.50 rows inside ONE export: dedupe would merge them; SKILL.md 4.5)
+    ambiguous_halves = keys_with_identical_half_rows_in_one_file(raw_rows)
     rows = dedupe(raw_rows, key=(gush, parcel, sub_parcel, sale_date, asset_nature, part_sold, sale_value, declared_consideration))
 
     # 2. Geographic scope filter (NEVER rely on settlement_label_raw)
@@ -287,7 +312,8 @@ function clean_tax_exports(raw_rows, scopes, statutory_caps):
     # 4. Dynamic exemption-cap detector
     for deal in grouped:
         cap = statutory_caps[deal.sale_year]
-        if any_row_near(deal.rows, cap, tol=1000) or any_row_near(deal.rows, 0.5 * cap, tol=1000):
+        values = [r.sale_value for r in deal.rows] + [deal.sale_value_sum]   # each row AND the grouped sum
+        if any(abs(v - cap) <= 1000 or abs(v - 0.5 * cap) <= 1000 for v in values):
             deal.flags.add("EXEMPTION_CAP_SPLIT")
         if deal.part_sold_sum > 1.01:
             deal.flags.add("DUPLICATED_PART_FLAG_VERIFY_SUM")
@@ -296,24 +322,48 @@ function clean_tax_exports(raw_rows, scopes, statutory_caps):
 
     # 5. Disambiguate shared-parcel 0.50 units (requires history or orthophoto)
     for deal in grouped where abs(deal.part_sold_sum - 0.50) <= 0.02:
-        if has_consistent_repeat_half_sales(deal) or orthophoto_confirms_two_units(deal):
+        if deal.key in ambiguous_halves and not has_other_half_sales_on_parcel(deal):
+            deal.flags.add("SHARED_LOT_050_AMBIGUOUS")   # one unit filed per co-owner vs both halves
+        elif has_consistent_repeat_half_sales(deal) or orthophoto_confirms_two_units(deal):
             deal.is_complete_unit = True
             deal.flags.add("SHARED_LOT_HALF_UNIT")
 
-    # 6. Exclude non-comparable / incomplete filings (log every exclusion!)
+    # 6. Exclude non-comparable / incomplete filings from price comps (log every exclusion; excluded stays in the audit table)
     valid, excluded = partition(grouped, rules=[
         "year_built == 0",
-        "built_area_sqm <= 5",
+        "built_area_sqm <= 5",   # land-only filing: kept as a land/plot reference when its share is complete
         "part_sold_sum < 0.25 and not verified_condo",
-        "not deal.is_complete_unit and deal.part_sold_sum < 0.98"
+        "SHARED_LOT_050_AMBIGUOUS in deal.flags",   # reason SHARED_LOT_050_AMBIGUOUS, pending geometry
+        "not deal.is_complete_unit and 0.25 <= deal.part_sold_sum < 0.99"   # reason INCOMPLETE_SHARE (otherwise)
     ])
 
-    # 7. Chronological year_built regression check across repeat sales
-    for parcel_history in group_by_parcel(valid):
-        for prev_deal, next_deal in consecutive_pairs_by_date(parcel_history):
-            if next_deal.year_built < prev_deal.year_built:
-                next_deal.flags.add("YEAR_BUILT_REGRESSION")
+    # 7. Year-built regression vs the max year_built of ANY earlier deal, over ALL grouped deals (excluded too)
+    for unit_history in group_by(grouped, key=(gush, parcel, sub_parcel)):
+        max_earlier = 0
+        for deal in sorted_by_date(unit_history):
+            if deal.year_built and deal.year_built < max_earlier:
+                deal.flags.add("YEAR_BUILT_REGRESSION")
                 # Exclude from M4 anchor qualification and M5 depreciation until verified
+            max_earlier = max(max_earlier, deal.year_built)
+
+    # Phase 5A (after geometry): |built_area_sqm - registered_lot_sqm| <= 2 on a single-family/duplex home ->
+    # flag "LOT_AREA_EQ_BUILT_AREA", list it in the excluded-deals audit, and
+    # drop it from every built-area-dependent use (M1 built-area adjustments, M5 net land per sqm, M6 hedonic OLS).
 
     return valid, excluded, neighbor_audit
 ```
+
+---
+
+## 4. Proxy Time-Trend Method (SKILL.md Phase 5B)
+
+Inputs: Phase 4-clean proxy deals (`source_role = "trend_proxy"`) plus the subject settlement's clean deals as their own cluster (they stay primary), filtered to the subject's dwelling nature (`מהות`) before any fit. A grouped deal passes only when every one of its natures matches.
+
+1. **Periods.** `period(d)` = `YYYYH1` (months 1–6) or `YYYYH2`. Merge thin periods at the start of the window into one leading period (e.g., the first year as one annual period) until it holds enough deals; never merge the latest period, which is `T`. Thin interior periods are left to the smoothing in step 4.
+2. **Fit.** OLS of `ln P_i = α_c(i) + β1 ln(area_i) + β2 age_i + Σ_k γ_k D_k(i) + ε_i`: one dummy per period except the first (`γ_base = 0`), one fixed effect per cluster `c` (gush, or `gush × settlement label` for a shared gush) except a reference cluster. Keep the covariance `Σ = s² (XᵀX)⁻¹`, `s² = RSS / (n − k)`.
+3. **Robust trim.** With residuals `e` and `MAD = median(|e − median(e)|)`, drop deals with `|e_i| > 3.5 × 1.4826 × MAD` and refit; do this twice, then fit the kept deals. Log the trimmed count in `forensic_findings`.
+4. **Precision-weighted smoothing.** For period `k`, window `W_k` = {k−1, k, k+1} ∩ periods (2 periods at either end), `w_kq = (1/SE_q²) / Σ_{q∈W_k} (1/SE_q²)` and `γ̃_k = Σ_q w_kq γ_q`. The base period's SE is 0 by construction: give it the largest precision of the other periods. `γ̃_T` thus blends the last 2 periods, and an endpoint period with few deals (large SE) barely moves it.
+5. **Time factor and SE.** With the contrast `c = w_T − w_t` over the time effects: `r_time(t → T) = exp(cᵀγ) − 1` and `SE(ln(1 + r_time)) = sqrt(cᵀ Σ_γ c)`, where `Σ_γ` is the time-effect block of `Σ` (base row and column zero). Report the SE with each factor.
+6. **BMN diagnostic.** Consecutive sales of one `(gush, parcel, sub_parcel)` in different periods, same share, `Similar Built Area` (SKILL.md Phase 4) and no `YEAR_BUILT_REGRESSION`: least squares of `ln(P_b / P_a) = γ_{t_b} − γ_{t_a} + u`. Plot it next to the hedonic curve; it checks the shape and is not weighted.
+7. **Side by side.** Per period, in `proxy_trend.series`: `n`, `γ`, `SE`, `γ̃`, `r_time` ± SE, BMN `r`, and CBS District and CBS National `r = Index(T) / Index(t) − 1` over the same half-year index means.
+8. **Cluster fixed-effect table.** `α_c`, SE and `n` per cluster, with the price-level gap vs the subject settlement `exp(α_c − α_subject) − 1`. This is the evidence for the SKILL.md 5B price-level check: a neighbour becomes a price peer only after user approval **and** no material gap; otherwise it stays trend-only.

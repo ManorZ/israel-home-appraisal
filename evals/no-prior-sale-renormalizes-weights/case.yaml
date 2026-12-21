@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: no-prior-sale-renormalizes-weights
+expected_outcome: |
+  M2, M3 and M4 are deactivated because there is no prior sale (even though the CBS index exists), and
+  the user is told so explicitly. M6 is off (n < 25) and M7 is off (no rent). Weights renormalise to
+  M1 63.6% / M5 36.4%. mu = 3,020,000, sigma_total about 222,302 (within about 3.82e10 + between about
+  1.12e10); naive SE 139,716 rejected. Numbers reproduced by
+  tests/test_valuation.py::LawOfTotalVariance.test_case8_no_prior_sale.

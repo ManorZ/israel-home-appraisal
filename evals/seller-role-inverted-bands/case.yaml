@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: seller-role-inverted-bands
+expected_outcome: |
+  Seller framing on netMu 2,430,000 with 25,000 rounding (1.5M-3M tier): listing anchor
+  2,525,000-2,625,000; realistic closing 2,375,000-2,475,000; minimum floor 2,300,000. No buyer
+  opening-bid or walk-away framing. Numbers reproduced by
+  tests/test_valuation.py::BidBands.test_case7_seller_bands_25k_tier.

@@ -1,0 +1,477 @@
+fm_name	S	name: israel-home-appraisal	Frontmatter skill name
+fm_description_head	S	description: >-	Frontmatter description is a folded block scalar
+fm_description_use_when	S	Use when someone wants to value, appraise, price-check, or bid on a home or plot in	Description is a 'Use when' trigger list (c8), not a workflow summary
+fm_description_asking_price	S	Triggers include "is the asking price fair?",	Description triggers on asking-price / offer questions
+fm_description_gush	S	gush/chelka (גוש/חלקה) parcel numbers	Description triggers on gush/helka parcel IDs
+fm_description_tax_export	S	a Tax Authority real-estate transactions	Description triggers on Tax Authority transaction exports
+fm_description_govmap_cbs	S	GovMap parcel lookups or screenshots, the CBS dwelling price	Description triggers on GovMap and the CBS index
+fm_description_hebrew	S	"שומה לדירה", "הערכת שווי"	Description triggers on Hebrew phrasings
+title_h1	S	# Israel Home Appraisal Skill	Top-level title
+gr_no_hardcoded_geography	S	**No hardcoded geography or market levels:**	Guardrail 1: no baked-in settlements/gush/prices
+gr_dynamic_statutory	S	Never hardcode tax exemption ceilings, VAT rates, purchase-tax brackets, or CBS price index levels.	Guardrail 2: statutory/macro values looked up per valuation date and per transaction year
+gr_source_label_empirical	S	`Empirical` — computed directly from current dataset records or official index series.	Source tag 1
+gr_source_label_hybrid	S	`Hybrid (Data + Heuristic)` — combines dataset values with judgment-based adjustments.	Source tag 2
+gr_source_label_expert	S	`Expert Heuristic` — analyst rule-of-thumb; must expose a live sensitivity slider in the dashboard.	Source tag 3 requires live slider
+gr_capex_never_in_sigma	S	are **never** folded into $\sigma_{\text{total}}$.	CapEx deducted separately, never in sigma_total
+gr_capex_separate	S	($\mu - \text{CapEx}$)	Net value = mu - CapEx
+gr_advisory_disclaimer	S	**not** a certified real-estate appraisal (`שומת מקרקעין מוסמכת`), legal opinion, or engineering inspection.	Mandatory advisory disclaimer
+gr_language_alignment	S	Match the user's conversation language for coaching and explanations.	Coach in user's language
+gr_hebrew_terms_verbatim	S	(e.g., `גוש`, `חלקה`, `תת-חלקה`, `חלק נמכר`, `שווי מכירה`, `תמורה מוצהרת`, `מהות`)	Official portal terms kept verbatim
+gr_provenance_tiers	S	`verified_doc` (invoices, permits, building file, Tabu extract), `user_observed` (physical visit, orthophoto, contractor quote), `broker_verbal` (unverified verbal statement from agent or seller), or `user_estimate` (placeholder range)	Four provenance tiers
+gr_broker_verbal_never_confirmed	S	Never treat `broker_verbal` claims as confirmed—expose downside sensitivity, flag them in Phase 7, and require contractual protection.	broker_verbal handling
+adapter_resolve_parcel	S	| `resolve_parcel` |	Adapter ID 1
+adapter_fetch_tax_deals	S	| `fetch_tax_deals` | Raw transaction exports by gush (no settlement filter!)	Adapter ID 2, no settlement filter
+adapter_fetch_parcel_geometry	S	| `fetch_parcel_geometry` |	Adapter ID 3
+adapter_fetch_statutory_params	S	| `fetch_statutory_params` |	Adapter ID 4
+adapter_fetch_cbs_index	S	| `fetch_cbs_index` |	Adapter ID 5
+adapter_fetch_planning_zoning	S	| `fetch_planning_zoning` |	Adapter ID 6
+adapter_fetch_tabu_extract	S	| `fetch_tabu_extract` |	Adapter ID 7
+adapter_source_secapp	S	`secapp.taxes.gov.il`	Tax Authority portal
+adapter_routing_rule	S	**Routing rule:** Before asking the user for any input, check if a live tool/MCP/web-search matching that Adapter ID is available in the current session.	Tool-first, manual fallback
+cat_a_label	S	Category A: Detached / Plot (`בית בודד` / `מגרש`)	Category A
+cat_b_label	S	Category B: Semi-Detached / Duplex (`דו-משפחתי` / `קוטג'`)	Category B
+cat_c_label	S	Category C: Condo / Apartment (`דירה` / `דירת גן` / `פנטהאוז`)	Category C
+cat_lot_lookup_mandatory	S	| **Parcel-area lookup needed?** | **Mandatory** for recent comps + subject | **Mandatory** (check the dwelling count on the orthophoto; the split comes from the registry, see `references/govmap_reading.md`) | **Skip** for standard towers	Lot lookup mandatory A/B, skip C
+cat_b_half_trap	S	`part_sold = 0.50` representing 100% of one duplex unit!	Cat B data trap
+cat_m5_disabled_condo	S	| **Disabled** (replace with Gross-Yield Check M7 if rent data exists) |	M5 disabled for condos
+density_dense	S	**Dense** ($n \ge 20$ comparable clean deals in last 18 months)	Dense threshold n>=20 / 18 mo
+density_dense_window	S	Tighten recency window to 6–18 months	Dense window
+density_moderate	S	**Moderate** (not Dense, and $n \ge 6$ clean deals in last 36 months)	Moderate = not Dense and n>=6 in 36 mo (c3 #16: one window set, no overlap)
+density_moderate_window	S	Use 24–48 month window with explicit time adjustments	Moderate window
+density_sparse	S	**Sparse** ($n < 6$ clean deals in last 36 months)	Sparse <6
+density_sparse_warning	S	emit an explicit Low-Sample Confidence Warning	Sparse warning required
+phase_sequential	S	Execute phases **sequentially**.	Sequential phases with [PAUSE]
+phase_pause_marker	S	`[PAUSE]`	Pause marker token
+phase0_one_message	S	Ask the user in **one compact message** for:	Phase 0 intake in single message
+phase0_default_buyer	S	Buyer preparing a bid (default)	Default role buyer
+phase1_govmap	S	`https://www.govmap.gov.il`	GovMap URL
+phase1_nadlan	S	`https://www.nadlan.gov.il`	nadlan URL
+phase1_two_traits	S	always match parcel ID + at least two physical traits	Verify subject by parcel + 2 traits
+gate1	S	**Gate 1:** Never proceed until `(gush, parcel, sub_parcel)` is confirmed uniquely and shared-gush boundaries are documented.	Gate 1
+phase2_no_settlement_filter	S	**Do NOT filter by settlement name (`יישוב`)**	Never filter by settlement
+phase2_filter_gush_only	S	**Filter by `גוש` number ONLY**	Gush-only export
+phase2_one_file_per_gush	S	**one `.xls`/`.xlsx`/`.csv` file per primary gush**	One export per gush
+phase2_property_type	S	`דירת מגורים` (all residential sub-types	All residential subtypes
+phase2_date_window	S	Recommend last **10–15 years**	10-15 year window
+phase2_missing_halves	S	`sum(part_sold) < 1.0` after gush-level export	Missing halves -> targeted parcel export
+phase2_proxy_offer	S	**2–4 adjacent proxy gushim**	Phase 2 proxy count 2-4 (same as Phase 5B)
+phase3_caps_every_year	S	for every transaction year in the dataset (including the current valuation year)	Caps per year
+phase3_districts	S	(`ירושלים`, `צפון`, `חיפה`, `מרכז`, `תל אביב`, `דרום`)	Six CBS districts
+phase3_no_flat_haircut	S	**do not** substitute flat per-year haircuts across different months in the same calendar year	No flat per-year haircuts
+phase3_peaks_separate	S	Exact peak period **separately for national and district**	Separate peaks
+phase3_provisional	S	Flag as provisional the last 3 published values (approximately; follow CBS's own provisional marking).	Provisional CBS values (same wording as schema)
+phase3_benchmarks_sliders	S	strictly as **documented starting defaults** exposed to live sliders	Construction benchmarks are slider defaults
+p4_dedupe_key	S	`(gush, parcel, sub_parcel, sale_date, asset_nature, part_sold, sale_value, declared_consideration)`	8-field dedupe key
+p4_neighbor_bucket	S	**Audit / Neighbor Reference** bucket	Excluded neighbor rows kept in audit bucket
+p4_settlement_label_audit	S	audit `יישוב` label consistency per gush	Settlement label audit
+p4_group_key	S	Aggregate by `(gush, parcel, sub_parcel, sale_date)`	4-field group key
+p4_split_nature_scan	S	same `(gush, parcel, sale_date)` with differing `sub_parcel` or `מהות`	Cross-sub_parcel/nature scan
+p4_declared_guard	S	`count(rows) > 1` **and** (`max(row.declared_consideration) >= 0.98 * sum(row.sale_value)` **or** `sum(row.declared_consideration) > 1.05 * sum(row.sale_value)`)	Anti-double-count trigger 0.98/1.05
+p4_declared_guard_flag	S	flag `DECLARED_FULL_DEAL_DUPLICATED`	Flag name
+p4_declared_take_max	S	take the single deduplicated deal consideration (`max(row.declared_consideration)`)	Use max when triggered
+p4_assessment_override	S	Flag `ASSESSMENT_OVERRIDE` where the reconciled `sale_value` and `declared_consideration` differ by more than 1 NIS (`|sale_value - declared_consideration| > 1`	Override flag named; 1 NIS tolerance (c2, #14)
+p4_cap_tolerance	S	`|sale_value - C_Y| <= 1,000` or `|sale_value - 0.5 * C_Y| <= 1,000`	Cap-split tolerance 1,000 NIS at C and C/2, schema field name (c2, #15)
+p4_part_sold_bounds	S	`sum(part_sold) < 0.99`	Lower part_sold bound
+p4_part_sold_upper	S	`sum(part_sold) > 1.01`	Upper part_sold bound
+p4_half_never_double	S	**Never** naively multiply a `0.50` sale by 2!	No x2 on halves
+p4_half_complete_unit	S	classify `0.50` as **one complete residential unit**	Half as complete unit when verified
+p4_tiny_fraction	S	`part_sold < 0.25`, unless verified condo unit	Tiny fraction exclusion
+p4_year_built_zero	S	Exclude `year_built == 0` or `built_area_sqm <= 5` sqm	Land/rights-only exclusion (schema field name, c2 #15)
+p4_mad_outlier	S	price falls $>3$ MADs from cohort median	3 MAD outlier check (flag, verify)
+p4_log_exclusions	S	log every exclusion with reason	Exclusions logged
+p4_similar_area	S	**Similar Built Area** ($|\Delta \text{area}| \le \max(25\text{ sqm}, 15\%)$)	Similar-area rule
+p4_major_expansion	S	**Major Expansion** (excluded from pure time-trend CAGR!)	Expansion excluded from CAGR
+p4_audit_gate	S	Report a concise Data Audit Gate	Audit gate report
+p5a_lot_eq_built	S	`|built_area_sqm - registered_lot_sqm| <= 2`	Lot==built +-2 clerical error (schema field names, c2 #15)
+p5a_lot_eq_built_exclude	S	Exclude those from every built-area-dependent use (M1 built-area adjustments, M5 net-land-per-sqm, M6 / built-area regressions) and list them in the excluded-deals audit as `LOT_AREA_EQ_BUILT_AREA`.	Lot==built exclusion scope = every built-area use + audit (c3 #23)
+p5a_ybr_def	S	`t2.year_built < t1.year_built`, regardless of whether built area changed	YEAR_BUILT_REGRESSION condition
+p5a_ybr_flag	S	tag it `YEAR_BUILT_REGRESSION`	Flag name
+p5a_ybr_exclusions	S	Exclude flagged records from unadjusted age/renovation comparisons, M4 repeat-sales CAGR, and M5 depreciation until manually verified.	YBR exclusion scope
+p5b_trigger	S	Mandatory when density is Sparse, recommended when Moderate, optional when Dense or when the user supplies proxy gushim	Proxy trigger follows the density tier (c3 #16)
+p5b_proxy_count	S	exports from 2–4 nearby/comparable gushim	Phase 5B proxy count 2-4
+p5b_no_mix	S	do **not** mix high-rise condo gushim with detached village homes	Category-matched proxies
+p5b_source_role	S	`source_role = "trend_proxy"` and `cluster_id = gush`	Proxy tags
+p5b_strict_separation	S	**STRICT SEPARATION RULE:** Proxy-gush records may **NEVER** enter the subject's absolute price comps (M1/M2/M5) unless the user explicitly approves them as micro-market peers **and** a settlement-level price-level check (settlement fixed effect vs. the subject settlement) shows no material level gap.	Strict separation: approval AND level check (c3 #18)
+p5b_bmn	S	Bailey-Muth-Nourse / BMN	Preferred BMN/time-dummy
+p5b_rtime_formula	S	$r_{\text{time}}(t \rightarrow T) = \exp(\gamma_T - \gamma_t) - 1$	Time-dummy to pct change
+p5b_time_trend_toggle	S	(`Local Proxy Curve` vs. `CBS District` vs. `CBS National` vs. `Base` vs. `No Cooling`; see Phase 6 Macro Modes)	Time-Trend Mode toggle uses the Phase 6 mode labels (c4 #8)
+p6_active_only	S	Activate **only** methods supported by verified data. Re-normalize weights of active methods so $\sum w_i = 100\%$.	Weights renormalize to 100%
+m1_row	S	| **M1. Adjusted Direct Comps** | $\ge 2$ clean recent peer deals |	M1 activation >=2
+m1_sigma	S	$\sigma$ = sample SD with $n-1$ dof	M1 sigma n-1
+m1_weights	S	Dense: **45–60%** · Moderate: **30–40%** · Sparse: **20–30%**	M1 weight guidance
+m2_row	S	| **M2. Peer Cohort Multiplier** | Subject has prior sale **and** $\ge 2$ same-cohort sales near $t_0$ & $t_T$ |	M2 activation
+m2_formula	S	$P_0 \times \frac{\text{AvgCooled}(t_T)}{\text{Median}(t_0)} + \Delta R_{\text{post-}t_0}$	M2 formula incl. ΔR
+m2_weight	S	**15–20%** (0% if no prior sale or small cohort)	M2 weight
+m3_row	S	| **M3. CBS Macro Index Anchor** | Subject has prior sale **and** CBS index fetched |	M3 activation
+m3_formula	S	$P_0 \times \frac{\text{CBS}(t_T)}{\text{CBS}(t_0)} + \Delta R_{\text{post-}t_0}$	M3 formula
+m3_weight	S	**15–25%** (0% if no prior sale)	M3 weight
+m4_row	S	$\ge 2$ qualifying long-span pairs (`span >= 5.0 yrs`, `t2 <= 24 mo`, similar built area, no `YEAR_BUILT_REGRESSION`)	M4 activation
+m4_weight	S	**10–15%** (0% if $<2$ qualifying pairs or no prior sale)	M4 weight
+m5_row	S	| **M5. Cost / Residual Land Floor** | Category A/B only, with verified lot areas |	M5 activation
+m5_formula	S	$\text{Lot} \times r_{\text{land,net}} + \text{Built} \times C_{\text{new}} \times \max(f_{\text{min}}, 1 - \frac{\text{age}_{\text{eff}}}{L})$	M5 formula
+m5_weight	S	**10–20%** (higher for tear-downs/plots; **0%** for condos)	M5 weight
+m6_row	S	$n \ge 25$ clean comps **and** no severe collinearity (`VIF < 5`, `|r| < 0.70`)	M6 activation
+m6_weight	S	**15–25%** in dense urban markets (**0%** in sparse/collinear datasets!)	M6 weight
+m7_row	S	| **M7. Income / Gross-Yield Check** | Reliable local monthly rent comps supplied	M7 activation
+m7_formula	S	$\frac{\text{MonthlyRent} \times 12}{\text{MarketGrossYield}}$	M7 formula
+m7_weight	S	**0–15%** (sanity check / active for investor goals)	M7 weight
+adj_rtime_exact	S	$r_{\text{time},j}(t_j \rightarrow t_T) = \frac{\text{Index}(t_T)}{\text{Index}(t_j)} - 1$	Exact period ratio
+adj_provisional_interp	S	`Provisional (Interpolated)`	Label for interpolated factors
+m4_qual_span	S	spans at least **5.0 years** ($t_2 - t_1 \ge 5.0$)	M4 span
+m4_qual_staleness	S	has its end sale $t_2$ within **24 months** of `valuation_date`	M4 staleness
+m4_cooling	S	$P_2^{\text{cooled}} = P_2 \cdot [1 + r_{\text{time}}(t_2 \rightarrow t_T)]$	Cool P2
+m4_cagr	S	$\text{CAGR}_{\text{cooled}} = (P_2^{\text{cooled}} / P_1)^{1/(t_T - t_1)} - 1$	Cooled CAGR
+m4_deactivate	S	If fewer than **2** pairs qualify, **deactivate M4 (`0%`)**	M4 off if <2
+m4_single_pair_ref	S	show any single surviving pair strictly as a non-weighted sensitivity reference	Single pair non-weighted
+reno_depreciated	S	Compute strictly as a **depreciated remaining value** — *not* raw contractor invoice cost.	ΔR depreciated
+reno_m4_lower	S	lower weight in M4 to avoid double-counting normal upkeep	ΔR reduced in M4
+macro_three_presets	S	always compute at least three presets: `No Cooling`, `Base`, and `CBS District` (or `Local Proxy Curve` when it exists)	Three macro presets, reconciled with the five modes (c4 #8)
+lotv_naive_rejected	S	**never** report naive independent standard error ($\sqrt{\sum w_i^2 \sigma_i^2}$) as the confidence interval	Naive SE rejected
+lotv_mu	S	\mu = \sum_i w_i \mu_i	Weighted mean
+lotv_within	S	\sigma^2_{\text{within}} = \sum_i w_i \sigma_i^2	Within variance
+lotv_between	S	\sigma^2_{\text{between}} = \sum_i w_i (\mu_i - \mu)^2	Between variance
+lotv_total	S	\sigma_{\text{total}} = \sqrt{\sigma^2_{\text{within}} + \sigma^2_{\text{between}}}	Total sigma
+ci_68	S	**68% ($\pm 1.00 \sigma_{\text{total}}$)**	z=1.00
+ci_80	S	**80% ($\pm 1.282 \sigma_{\text{total}}$)**	z=1.282
+ci_95	S	**95% ($\pm 1.960 \sigma_{\text{total}}$)**	z=1.960
+ci_credibility_caveat	S	**approximate credibility bands**	Heuristic-sigma caveat
+naive_se_audit	S	Always display naive independent SE in the audit table solely to explain why it is rejected.	Show naive SE in audit only
+rebuild_ceiling	S	`Rebuild Ceiling = Land_Acquisition + Built_Area * C_new * (1 + VAT)`	Rebuild ceiling formula
+p7_capex_not_conflated	S	**never** conflated with seller renovation credit or unpermitted-work legal risk	CapEx separation
+p7_adjusted_fair_value	S	**Adjusted Fair Value** = $\mu - \text{CapEx}$	Adjusted FV
+p7_all_in_ask	S	**All-In Ask** = $\text{Ask} + \text{CapEx}$	All-in ask
+p7_all_in_exclusions	S	purchase tax `מס רכישה`, lawyer, brokerage, mortgage appraisal/fees, permit legalization	All-in exclusions
+bid_anchor_netmu	S	anchored strictly on $\text{netMu} = \mu - \text{CapEx}$ — never on the upper CI bound	Bid anchor
+bid_no_fixed_offsets	S	**never** using hardcoded fixed-NIS offsets across different price tiers	No fixed NIS offsets
+bid_rounding	S	price tier (`50,000 ₪` for $\ge 3\text{M ₪}$, `25,000 ₪` for `1.5M–3M ₪`, or `10,000 ₪` below `1.5M ₪`)	Rounding tiers (c9: "nearest" stated once)
+bid_open_std	S	**`netMu × [0.92, 0.96]`** (`4%–8%` below `netMu`)	Opening standard
+bid_open_elev	S	**`netMu × [0.89, 0.95]`** (`5%–11%` below `netMu`)	Opening elevated
+bid_elev_triggers	S	Elevated risk (unpermitted work, `broker_verbal` renovation/permit claims, sparse local sample, or active district cooling)	Elevated triggers
+bid_fair_close	S	**`netMu × [0.98, 1.02]`** (`±2%` around `netMu`	Fair-close
+bid_walk_away	S	**`min(netMu × 1.05, rebuild_ceiling_low)`**	Walk-away capped
+bid_walk_away_plain	S	**`netMu × 1.05`**, i.e., `+5%` above `netMu`	Walk-away uncapped
+bid_broker_haircut	S	(e.g., `-25%` haircut or `R = 0`)	Unverified downside case
+bid_as_is_escrow	S	protect via `AS-IS` exclusion and escrow holdback	Legal risk mitigation
+bid_seller_anchor	S	Listing Anchor `netMu × [1.04, 1.08]`	Seller anchor
+bid_seller_close	S	Realistic Closing Band `netMu × [0.98, 1.02]`	Seller close
+bid_seller_floor	S	Minimum Floor `netMu × 0.95`	Seller floor
+dd_always	S	`נסח טאבו` / rights registry (`רמ"י` / `חברה משכנת` / lease expiration)	DD always items
+dd_mamad	S	`ממ"ד` integrity	DD mamad
+dd_betterment	S	betterment levy (`היטל השבחה`)	DD levy
+dd_shared_parcel	S	**shared parcel / `מושע` agreements** (`הסכם שיתוף`)	DD conditional
+p8_filename	S	`<slug>_dashboard.html`	Output filename pattern
+p8_inline	S	all CSS/JS inline in one file	Single file
+p8_exec_top_dd	S	top 3–4 highest-impact due-diligence actions	Exec summary DD count
+edge_no_ask	S	**No asking price provided:** Hide/neutralize asking-price KPI card & Forest Plot markers; anchor bid strategy purely on $\mu - \text{CapEx}$.	Edge no ask
+edge_no_prior	S	**No prior sale found for subject:** Automatically deactivate M2, M3, and M4	Edge no prior sale
+edge_no_reno	S	Set `renovation_model.default_value = 0`	Edge no reno (schema field name, c2 #15)
+edge_zero_deals	S	never fabricate comps	Edge n=0
+edge_collinear	S	**High collinearity in dataset:** Disable M6 (OLS)	Edge collinear
+edge_multi_unit	S	Treat by `sub_parcel` and verify condo registry area vs. Tax Authority reported sqm.	Edge multi-unit
+sch_mode_enum	A	`"manual"` | `"web_search"` | `"mcp"` | `"api"` | `"scraper"`	Envelope mode enum
+sch_confidence_enum	A	`"official"` | `"user_entered"` | `"visual_estimate"` | `"heuristic"`	Envelope confidence enum
+sch_provenance_enum	A	`"verified_doc"` | `"user_observed"` | `"broker_verbal"` | `"user_estimate"`	Envelope provenance enum
+sch_envelope_fetched_at	A	`fetched_at`: ISO-8601 timestamp	Envelope field
+sch_envelope_source_label	A	`source_label`: Human-readable attribution	Envelope field
+sch_adapter_headers	A	### 1.1 `resolve_parcel`	Adapter sections 1.1..1.6 (also 1.2 fetch_tax_deals, 1.3 fetch_parcel_geometry (Required for Houses/Duplexes/Plots), 1.4 fetch_statutory_params, 1.5 fetch_cbs_index, 1.6 fetch_planning_zoning & fetch_tabu_extract)
+sch_district_enum	A	"district": "jerusalem|north|haifa|central|tel_aviv|south",	District enum
+sch_neighbor_reason	A	"reason": "cross_settlement_boundary"	Excluded scope reason
+sch_tax_input	A	property_filter: "residential_all|all_types", source_role: "primary|trend_proxy"	fetch_tax_deals input (SKILL.md Phase 5B source_role token)
+sch_row_fields	A	"declared_consideration": 0,	Row fields: source_file, role, gush_raw, gush, parcel, sub_parcel, sale_date, declared_consideration, sale_value, asset_nature, part_sold, settlement_label_raw, year_built, built_area_sqm, rooms
+sch_row_part_sold	A	"part_sold": 1.0,	part_sold default
+sch_row_settlement_raw	A	"settlement_label_raw": "",	settlement label field
+sch_row_built_area	A	"built_area_sqm": 0,	built area field name
+sch_no_settlement_filter	A	Never filter by `settlement_label_raw` during extraction. Query strictly by `gush` number.	Critical rule
+sch_geometry_fields	A	"registered_lot_sqm": 0,	Geometry fields: gush, parcel, sub_gush, registered_lot_sqm, cadastre_status, orthophoto_year, observed_dwellings, unit_lot_sqm_est, lot_split_method, visual_flags
+sch_cadastre_enum	A	"cadastre_status": "settled|unsettled|in_process",	enum
+sch_lot_split_enum	A	"lot_split_method": "whole|equal_half|measured|unknown",	enum
+sch_visual_flags	A	"visual_flags": ["corner", "pool", "open_view", "accessory_structure", "post_sale_construction"]	visual flags
+sch_statutory_fields	A	"mas_shevach_single_home_caps": {	statutory caps keyed by year with ceiling_nis, source_url; plus vat_rate, vat_effective_date
+sch_cbs_fields	A	"peak_period_national": "YYYY-MM",	CBS output fields (series_national, series_district, peak_period_*, pct_from_peak_*, yoy_*)
+sch_cbs_rtime	A	`r_time(t_comp -> t_latest) = index(t_latest) / index(t_comp) - 1`	exact r_time
+sch_cbs_provisional	A	Flag as provisional the last 3 published values (approximately; follow CBS's own provisional marking).	provisional (same wording as SKILL.md Phase 3)
+sch_ownership_enum	A	"ownership_type": "tabu_private|ila_lease|housing_company|unknown",	ownership enum
+sch_bundle_name	A	(`APPRAISAL_BUNDLE`) embedded inline inside `<script>`	Bundle embedded
+sch_bundle_no_outside_numbers	A	No domain-specific numbers may live outside this object:	All domain numbers in bundle
+sch_meta_role	A	"user_role": "buyer|seller|market_check",	role enum = SKILL.md Phase 0 roles
+sch_meta_category	A	"property_category": "detached|duplex|condo|garden_apt|penthouse|plot",	category enum
+sch_meta_density	A	"density_tier": "dense|moderate|sparse",	density enum
+sch_meta_currency	A	"currency": "ILS",	currency
+sch_meta_cbs_provisional	A	"cbs_provisional_warning": true,	flag
+sch_subject_reno_prov	A	"renovation_provenance": "verified_doc|user_observed|broker_verbal|user_estimate|none",	subject reno provenance enum: 4 SKILL tiers + none
+sch_subject_asking	A	"asking_price": null,	asking may be null
+sch_subject_prior_sale	A	"prior_sale": {	prior_sale {date,value,years_elapsed}
+sch_legal_flags	A	{ "issue": "", "provenance": "verified_doc|user_observed|broker_verbal|user_estimate", "mitigation": "" }	legal flags enum: 4 SKILL tiers
+sch_macro_ids	A	"id": "none|base|national|district|proxy",	macro mode ids incl. national (c4 #8)
+sch_macro_cool	A	"comp_cool_factors": { "<comp_id>": 0.0 },	per-comp cooling
+sch_macro_interp	A	"interpolated_periods": false	interpolation flag
+sch_reno_step	A	"step": 25000,	reno slider step
+sch_reno_pass_through	A	"method_pass_through": {	pass-through map
+sch_reno_pt_comps	A	"comps": 1.0,	comps pass 1.0
+sch_reno_pt_cohort	A	"cohort": 1.0,	cohort pass 1.0 for a post-t0 renovation (c4 #1)
+sch_reno_pt_cbs	A	"cbs": 1.0,	cbs pass 1.0
+sch_reno_pt_rs_long	A	"rs_long": 0.5,	rs_long pass 0.5 (c4 #1)
+sch_reno_pt_residual	A	"residual": 1.0	residual pass 1.0
+sch_capex_item	A	{ "id": "", "label": "", "val": 0, "min": 0, "max": 0, "step": 1000, "checked": true, "ref_range": "", "provenance": "verified_doc|user_observed|broker_verbal|user_estimate" }	capex item shape: 4 SKILL tiers
+sch_bid_round	A	"round_step_nis": 50000,	round step is a number (c9: the tier for the build-time netMu, not a string placeholder)
+sch_bid_elevated	A	"elevated_risk": false,	elevated flag
+sch_bid_open_low	A	"open_low_pct": 0.08,	0.92
+sch_bid_open_high	A	"open_high_pct": 0.04,	0.96
+sch_bid_close_low	A	"close_low_pct": 0.02,	0.98
+sch_bid_close_high	A	"close_high_pct": 0.02,	1.02
+sch_bid_walk	A	"walk_away_pct": 0.05,	1.05
+sch_bid_cap_rebuild	A	"cap_walk_away_at_rebuild": true	cap walk-away
+sch_rebuild_fields	A	"land_ref_price": 0,	rebuild_ceiling fields enabled, land_ref_id, land_ref_price, low_nis, high_nis, vat_rate, c_new_low, c_new_high, exclusions_note
+sch_rebuild_low	A	"low_nis": 0,	low_nis
+sch_method_ids	A	"id": "comps|cohort|cbs|rs_long|residual|hedonic|yield",	method ids M1..M7
+sch_method_source_kind	A	"source_kind": "Empirical|Hybrid|Expert Heuristic",	source kind enum
+sch_method_sigma_source	A	"sigma_source": "sample_dof1|expert_judgment|ols_prediction",	sigma source enum
+sch_rs_anchors	A	"repeat_sales_anchors": { "enabled": false, "min_span_yrs": 5.0, "max_end_staleness_months": 24, "pairs": [] },	M4 params
+sch_residual_params	A	"residual_params": { "enabled": false, "c_new_default": 0, "useful_life_yrs": 50, "floor_pct": 0.10, "land_ref_deal_id": "", "base_building_value": 0 },	M5 params L=50 f_min=0.10
+sch_cohort_params	A	"cohort_params": { "enabled": false, "base_median": 0, "recent_deals": [] },	M2 params
+sch_proxy_trend	A	"proxy_trend": { "enabled": false, "proxy_gushim": [], "series": [] },	proxy block
+sch_bundle_arrays	A	"excluded_deals": [],	arrays: direct_comps_raw, non_weighted_refs, deals_table, annual_summary, period_summary, sub_area_summary, repeat_sales_all, excluded_deals, forensic_findings
+sch_narrative	A	"bid_strategy_bullets": [],	narrative fields (+ due_diligence_items)
+pc_signature	A	function clean_tax_exports(raw_rows, scopes, statutory_caps):	pseudocode signature
+pc_dedupe	A	rows = dedupe(raw_rows, key=(gush, parcel, sub_parcel, sale_date, asset_nature, part_sold, sale_value, declared_consideration))	dedupe key
+pc_never_settlement	A	# 2. Geographic scope filter (NEVER rely on settlement_label_raw)	scope filter
+pc_group	A	grouped = aggregate_by_key(primary, key=(gush, parcel, sub_parcel, sale_date))	grouping
+pc_declared_guard	A	if len(deal.rows) > 1 and (max_decl >= 0.98 * deal.sale_value_sum or sum_decl > 1.05 * deal.sale_value_sum):	guard
+pc_assessment_override	A	if abs(deal.sale_value_sum - deal.declared_reconciled) > 1:	override tol 1 NIS
+pc_assessment_flag	A	deal.flags.add("ASSESSMENT_OVERRIDE")	flag
+pc_split_nature	A	flag_split_nature_same_parcel_date(grouped)	split nature
+pc_cap_detector	A	values = [r.sale_value for r in deal.rows] + [deal.sale_value_sum]	cap detector tests each row and the grouped sum (c2, #13)
+pc_cap_flag	A	deal.flags.add("EXEMPTION_CAP_SPLIT")	flag
+pc_dup_part_flag	A	deal.flags.add("DUPLICATED_PART_FLAG_VERIFY_SUM")	>1.01
+pc_incomplete_flag	A	deal.flags.add("INCOMPLETE_SHARE")	<0.99
+pc_half_tol	A	for deal in grouped where abs(deal.part_sold_sum - 0.50) <= 0.02:	half detection ±0.02
+pc_half_flag	A	deal.flags.add("SHARED_LOT_HALF_UNIT")	flag
+pc_excl_year	A	"year_built == 0",	exclusion
+pc_excl_built	A	"built_area_sqm <= 5",	exclusion
+pc_excl_tiny	A	"part_sold_sum < 0.25 and not verified_condo",	exclusion
+pc_excl_incomplete	A	"not deal.is_complete_unit and 0.25 <= deal.part_sold_sum < 0.99"	incomplete-share exclusion at 0.99 = flag threshold (c3 #2)
+pc_ybr	A	if deal.year_built and deal.year_built < max_earlier:	YBR vs max of any earlier deal (c3 #11)
+pc_ybr_flag	A	 deal.flags.add("YEAR_BUILT_REGRESSION")	flag on the later deal itself (c3 #11; was next_deal)
+pc_return	A	return valid, excluded, neighbor_audit	outputs
+db_single_file	D	Output exactly **one** self-contained `.html` file (`<slug>_dashboard.html`).	single file
+db_cdn_allowlist	D	Use CDN links only for fonts (e.g., `Heebo` for Hebrew RTL, `Inter` for English LTR), Tailwind CSS, and Chart.js.	CDN allowlist
+db_html_lang	D	`<html lang="he" dir="rtl">`	RTL default
+db_num_class	D	`font-variant-numeric: tabular-nums; direction: ltr; display: inline-block;`	.num CSS
+db_color_navy	D	Deep Navy `#0F172A`	color
+db_color_blue	D	Royal Blue `#1D4ED8`	color
+db_color_teal	D	Teal `#0D9488`	color
+db_color_amber	D	Amber `#D97706`	color
+db_color_crimson	D	Crimson `#DC2626`	color
+db_color_slate	D	Neutral Slate `#F8FAFC` / `#FFFFFF` / `#E2E8F0`	colors
+db_no_nan	D	**never** show broken charts, `NaN`, or `undefined`	adaptive empty states
+db_tabs	D	`One-Pager (Executive Summary)`, `Math & Methods Breakdown`, `Deals Data & Forensic Audit`	3 tabs
+db_print_toggle	D	`Full Report / Print PDF`	print toggle
+db_window_print	D	`window.print()`	print trigger
+db_kpi_max6	D	**Dynamic Top KPI Cards (up to 6, auto-grid):**	KPI cards
+db_bid_kpi	D	`APPRAISAL_BUNDLE.bid_strategy_params`	bid params source
+db_elevated_badge	D	`elevated_risk === true`	elevated badge
+db_forest_svg	D	**Interactive SVG Forest Plot (Mandatory Component):**	forest plot
+db_forest_mode_a	D	Mode A: `Gross + CapEx Marker`	mode A
+db_forest_mode_b	D	Mode B: `Net (After CapEx)`	mode B
+db_forest_bounds	D	Compute `minX` and `maxX` dynamically	axis bounds
+db_card1	D	**Card 1 — Market Cycle & Macro (`תנאי שוק ומאקרו`):**	card 1
+db_card2	D	**Card 2 — Property Condition & Renovation (`מצב פיזי ושיפוץ`):**	card 2
+db_card3	D	**Card 3 — Immediate Buyer CapEx (`השלמות קונה מידיות`):**	card 3
+db_card4	D	**Card 4 — Active Method Weights (`משקלי שיטות ההערכה`):**	card 4
+db_all_zero_guard	D	**all-zero guard** (falls back to equal weights with warning banner instead of dividing by zero)	weights guard
+db_reset_all	D	Global `Reset All` button.	reset
+db_capex_buttons	D	`Zero CapEx` button, `Reset Default` button	capex buttons
+db_ci_table	D	**3 Uncertainty Intervals Table**	CI table
+db_source_badges	D	source badge `Empirical` / `Hybrid (Data + Heuristic)` / `Expert Heuristic`	method badges use SKILL.md labels
+db_chart_max3	D	**Up to 3 Responsive Chart.js Analytical Charts:**	charts
+db_chart3_hide	D	hidden cleanly if $<2$ pairs exist	chart 3 hidden <2 pairs
+db_provenance_badges	D	`verified_doc` / `user_observed` / `broker_verbal` / `user_estimate` claims	DD badges
+db_lotv_table_cols	D	(`w_i`, `mu_i`, `sigma_i`, `w_i * sigma_i^2`, `mu_i - mu`, `w_i * (mu_i - mu)^2`, showing `Within`, `Between`, `sigma_total`, and rejected naive independent SE side-by-side)	LoTV table columns
+db_comps_footer	D	footer mean, median, and sample SD $n-1$ **must** also update live!	comps matrix footer
+db_sync_cnew	D	`Sync C_new with Method 5`	sync checkbox
+db_excluded_reasons	D	`INCOMPLETE_SHARE`, tiny fraction `part_sold < 0.25`, `year_built == 0` / `built_area_sqm <= 5` land-only filing (marked when kept as a land/plot reference), `LOT_AREA_EQ_BUILT_AREA` clerical error (excluded from built-area-dependent uses only), out-of-scope neighbour rows	excluded reasons = SKILL.md Phase 4 / 5A reasons (c3 #2 #3 #23)
+db_engine_updateall	D	**from raw constants inside `updateAll()`**	live engine
+db_engine_rebuild_cap	D	capped at `rebuild_ceiling.low_nis` when `cap_walk_away_at_rebuild === true`	cap
+db_engine_cool_from_macro	D	Exact period-to-latest factors (`comp_cool_factors`) must come from `macro_modes`.	cooling source
+db_no_orphan_tables	D	remove any dead static-array references from `buildStaticTables()`	no orphaned tables
+db_comps_ids	D	`comps-matrix-body` + `comps-matrix-foot`	DOM IDs
+db_every_control	D	**Every control triggers `updateAll()`:**	reactivity
+db_sigma_capex	D	adjusting a CapEx slider **never** alters `sigma_total` or raw CI width	CapEx invariance
+qa_header	D	## 4. Mandatory Pre-Delivery QA Checklist	QA section
+qa_single_file	D	* [ ] **Single-file check:** Only one `.html` file generated; zero external local asset paths.	QA 1
+qa_no_leakage	D	* [ ] **No leakage of prior properties:** Zero leftover strings, gush numbers, settlement names, or hardcoded caps from unrelated appraisals.	QA 2
+qa_dom_ids	D	* [ ] **Exact DOM ID audit:** Every `document.getElementById(id)` call matches an existing ID in the HTML	QA 3
+qa_zero_weights	D	* [ ] **All-zero weights guard:** Setting all weight sliders to `0` falls back gracefully to equal weights with a visible warning (no `NaN`).	QA 4
+qa_capex_reactivity	D	* [ ] **CapEx reactivity test:** Toggling or dragging a CapEx slider visibly moves the Forest Plot `μ − CapEx` marker/arrow (Mode A) or shifts bars (Mode B), updates KPIs, and leaves `σ_total` untouched.	QA 5
+qa_forest_bounds	D	* [ ] **Dynamic Forest axis bounds:** Extreme CapEx or high/low renovation sliders never push any marker, label, or ceiling zone outside the SVG `viewBox`.	QA 6
+qa_comps_footer	D	* [ ] **Comps matrix footer sync:** Changing Macro mode or Renovation updates both every row *and* the summary footer (`mean`, `median`, `sample SD`).	QA 7
+qa_cnew_sync	D	* [ ] **`C_new` sync checkbox:** Checking `Sync C_new with Method 5` and dragging `C_new` immediately updates Method 5, KPIs, and the Forest Plot.	QA 8
+qa_print	D	* [ ] **Print layout check:** Clicking `Full Report / Print PDF` reveals all 3 tabs vertically, hides `.no-print` controls, and resizes all Chart.js canvases cleanly.	QA 9
+qa_numbers	D	* [ ] **Number formatting:** Hebrew/RTL pages render numbers, negatives, dates, and ranges cleanly LTR inside `.num` spans without reversed minus signs or flipped decimals.	QA 10
+qa_declared_guard	D	* [ ] **Split-cap `declared_consideration` guard:** Verify no multi-row filing double-counted a full-deal consideration (`DECLARED_FULL_DEAL_DUPLICATED`).	QA 11
+qa_m4_ybr	D	* [ ] **M4 eligibility & `YEAR_BUILT_REGRESSION` audit:** Verify M4 only uses pairs on the same `(gush, parcel, sub_parcel)` with matching `part_sold` tier, `span >= 5.0 yrs`, `t2 <= 24 mo`, similar built area, cooled end price, and zero `YEAR_BUILT_REGRESSION` flags (otherwise deactivated and weights re-normalized).	QA 12 = full SKILL.md M4 qualification
+qa_bid_provenance	D	* [ ] **Percentage bid-band & provenance check:** Verify bid bands derive dynamically from `bid_strategy_params` (no hardcoded `-400K`/`-200K` offsets) and `broker_verbal` claims display visible unverified badges.	QA 13
+m4_tier_match_p4	S	Match all repeat-sales pairs `(t1, t2)` on the same `(gush, parcel, sub_parcel)` (matching `part_sold` tier).	Phase 4.7 pairs require matching part_sold tier
+m4_qual_full	S	A repeat-sales pair qualifies as an M4 anchor **only** if it shares `(gush, parcel, sub_parcel)` and matching `part_sold` tier, satisfies $|\Delta \text{area}| \le \max(25\text{ sqm}, 15\%)$, carries no `YEAR_BUILT_REGRESSION` flag, spans at least **5.0 years** ($t_2 - t_1 \ge 5.0$), and has its end sale $t_2$ within **24 months** of `valuation_date`.	M4 qualification sentence in full: tier, area, YBR, span, staleness
+gr_no_hardcoded_geography_body	S	Never assume settlement names, gush numbers, parcel sizes, built areas, lot-price curves, duplex premiums, renovation costs, or price-level anchors from prior analyses.	Guardrail 1 rule text
+workflow_never_skip_forensics	S	Wait for required user inputs at pause points (`[PAUSE]`), and never skip forensic verification.	Wait at PAUSE; never skip forensics
+p1_never_trust_street	S	(never trust street address alone—always match parcel ID + at least two physical traits such as built area, year built, or room count)	Subject verified by parcel ID + 2 traits, never street alone
+p2_never_restrict_type	S	**never** restrict solely to `קוטג' חד משפחתי` or `דירה בבית קומות`	Export all residential sub-types
+time_never_flat_haircut	S	**Never** apply a flat haircut across heterogeneous months in the same calendar year	Exact period-to-latest time adjustment
+legal_never_verbal_discount	S	Never discount legal/permit risk based on verbal broker assurances—protect via `AS-IS` exclusion and escrow holdback.	Legal risk not discounted on verbal assurance
+bid_walk_away_condition	S	**`min(netMu × 1.05, rebuild_ceiling_low)`** when an economic replacement ceiling is active (otherwise **`netMu × 1.05`**, i.e., `+5%` above `netMu`).	Walk-away cap applies only when an economic ceiling is active
+bid_provenance_sensitivity	S	**Provenance sensitivity rule:** When renovation credits rely solely on `broker_verbal` claims without invoices/permits, report the unverified downside case (e.g., `-25%` haircut or `R = 0`) and condition closing on inspection/documentation.	broker_verbal renovation downside case
+edge_no_prior_full	S	- **No prior sale found for subject:** Automatically deactivate M2, M3, and M4; re-normalize weights across M1, M5 (if Category A/B), M6 (if dense), and/or M7 (if rental data exists). Inform the user explicitly.	No prior sale: exactly M2/M3/M4 off
+phase0_identifier	S	1. **Property identifier:** Full address **or** `(gush, parcel, sub_parcel)` (if already known).	Phase 0 item 1
+phase0_role	S	2. **Goal & role:** Buyer preparing a bid (default), seller pricing a listing, or general market check.	Phase 0 item 2
+phase0_optional	S	3. **Optional known context** (all optional — handle missing gracefully):	Phase 0 item 3
+phase0_asking_price	S	   - Asking price (`מחיר מבוקש`)	Phase 0 asks for asking price
+phase0_property_type	S	   - Property type (`בית בודד`, `דו-משפחתי`, `דירה`, `דירת גן`, `פנטהאוז`, `מגרש`)	Phase 0 asks for property type
+phase0_reno_provenance	S	plus **provenance** for each claim (`verified_doc` invoices/permits, `user_observed`, or `broker_verbal` unverified statement)	Phase 0 renovation provenance tiers
+phase0_legal_provenance	S	whether seller legalization promises are documented (`verified_doc`) or `broker_verbal`	Phase 0 legalization provenance
+phase0_capex_provenance	S	tagged `user_observed` contractor quote vs. `user_estimate` placeholder)	Phase 0 CapEx provenance
+db_bid_never_hardcoded	D	percentage bands anchored to $\mu - \text{CapEx}$ and rounded to the `round_step_nis` price tier of the live $\mu - \text{CapEx}$; **never** hardcoded fixed-NIS offsets!	Bid KPI card: percentage bands, tiered rounding, never fixed-NIS
+sch_rule_user_role	A	`meta.user_role`: `buyer` (default), `seller`, or `market_check` (SKILL.md Phase 0 "general market check").	user_role values explained
+sch_rule_reno_none	A	`renovation_provenance` may also be `none`, meaning no renovation claim was made (not a fifth evidence tier).	none = no claim
+sch_rule_hybrid_label	A	`Hybrid` is the token for SKILL.md's `Hybrid (Data + Heuristic)`; display it with the full label.	source_kind Hybrid display label
+sch_bid_seller_listing_low	A	"listing_low_pct": 0.04,	seller listing anchor low 1.04
+sch_bid_seller_listing_high	A	"listing_high_pct": 0.08,	seller listing anchor high 1.08
+sch_bid_seller_floor	A	"seller_floor_pct": 0.05	seller minimum floor 0.95
+sch_rule_elevated	A	when `elevated_risk` is true set `0.11 / 0.05` (`[0.89, 0.95]`)	elevated-risk opening band pcts
+sch_rule_seller	A	Realistic Closing Band reuses `close_*_pct` = `[0.98, 1.02]`, Minimum Floor `netMu × (1 - seller_floor_pct)` = `0.95`	seller closing + floor
+sch_rule_round_tier	A	`round_step_nis` follows the price tier of the live `netMu`: `50000` if `netMu >= 3M ₪`, `25000` for `1.5M–3M ₪`, `10000` below `1.5M ₪`.	tiered rounding picked from netMu
+sch_row_source_role	A	"source_role": "primary|trend_proxy",	raw row proxy role field/value = SKILL.md
+db_bid_seller	D	For `meta.user_role === 'seller'`, show Listing Anchor, Realistic Closing Band and Minimum Floor instead	Bid KPI card seller framing
+p4_cap_rows_and_sum	S	test each row's `sale_value` **and** the deal's summed `sale_value`	Cap detector runs on every row and on the grouped sum (c2, #13)
+p4_half_tolerance	S	A deal counts as a `0.50` share when its grouped `part_sold` sum is within ±0.02 of 0.50 (`|part_sold_sum - 0.50| <= 0.02`)	Half-share detection tolerance (c2, #12)
+bid_rounding_endpoints	S	Round each endpoint to the nearest step (halves round up), with the step chosen once from the $\text{netMu}$ price tier	Bid rounding: nearest, per endpoint, tier from netMu (c2, #25)
+pc_cap_detector_test	A	if any(abs(v - cap) <= 1000 or abs(v - 0.5 * cap) <= 1000 for v in values):	cap detector tolerance at C and C/2 (c2, #13)
+density_one_tier	S	checked in order (Dense, then Moderate, then Sparse), so every dataset gets exactly one tier	Density tiers exclusive (c3 #16)
+density_dense_m6	S	enable Hedonic OLS (M6) only if $n \ge 25$ and collinearity passes	Dense does not imply M6 (c3 #16)
+density_proxy_dense	S	Proxy time-trend is optional.	Dense: proxy optional (c3 #16)
+density_proxy_moderate	S	Proxy time-trend is recommended.	Moderate: proxy recommended (c3 #16)
+density_proxy_sparse	S	The **Proxy-Gush Time-Trend Protocol** (Phase 5) is mandatory	Sparse: proxy mandatory (c3 #16)
+edge_one_deal	S	**One local recent deal ($n = 1$):** M1 needs $\ge 2$ deals, so deactivate M1	n=1: M1 off + Low-Sample warning (c3 #16)
+edge_zero_deals_peer_check	S	use them for absolute price only after user approval and the price-level check of the Phase 5B Strict Separation Rule (otherwise trend-only)	n=0 peers need approval + level check (c3 #18)
+p5b_trend_only	S	Otherwise use them **solely** to estimate the time slope	Unapproved / level-gap peers are trend-only (c3 #18)
+p4_incomplete_share_excluded	S	Exclude from price comps every other deal with `sum(part_sold) < 0.99` that step 5 does not resolve as one complete unit (reason `INCOMPLETE_SHARE`)	Incomplete shares excluded at 0.99 (c3 #2)
+p4_excluded_stay_in_audit	S	excluded deals stay in the audit table	Excluded deals kept in audit (c3 #2)
+p4_land_reference	S	Keep a `built_area_sqm <= 5` filing with a complete share as a **land/plot reference** when the subject is a plot/tear-down or M5 / the Economic Ceiling needs a land reference.	Land-only filings kept as land refs (c3 #3)
+p4_ybr_detect	S	**Flag `YEAR_BUILT_REGRESSION`** over all grouped deals, excluded ones included	YBR detected in Phase 4 step 7 over all deals (c3 #11)
+p4_ybr_any_earlier	S	older than the maximum `year_built` of **any** earlier transaction on the same `(gush, parcel, sub_parcel)`	YBR vs max of any earlier deal, 3-field key (c3 #11)
+p5a_ybr_verify	S	**Verify `YEAR_BUILT_REGRESSION` flags** from Phase 4 step 7	YBR verified in Phase 5A (c3 #11)
+pc_ybr_scope	A	for unit_history in group_by(grouped, key=(gush, parcel, sub_parcel)):	pseudocode YBR over all grouped deals, 3-field key (c3 #11)
+pc_land_ref	A	# land-only filing: kept as a land/plot reference when its share is complete	pseudocode land ref (c3 #3)
+pc_lot_eq_built	A	drop it from every built-area-dependent use (M1 built-area adjustments, M5 net land per sqm, M6 hedonic OLS)	pseudocode lot==built scope (c3 #23)
+db_label_not_exclusion	D	a settlement-label mismatch is reported, not an exclusion	label mismatch is not an exclusion reason (c3 #23 consistency)
+sch_reno_pt_hedonic	A	"hedonic": 1.0,	hedonic pass 1.0 unless the model captures renovation (c4 #1)
+sch_reno_pt_yield	A	"yield": 1.0	yield pass 1.0 unless the model captures renovation (c4 #1)
+sch_default_macro	A	"default_macro": "base|district",	bundle default macro mode: base with a proxy curve, else district (c4 #8)
+sch_rule_pass_through	A	The values shown assume the renovation came after the prior sale `t0`; set `cohort`, `cbs` and `rs_long` to `0.0` when it came before (`P0` already prices it)	pass-through post-t0 condition (c4 #1)
+sch_rule_macro_base	A	`base` is `national` without a proxy curve, else the log-blend `r_base = sqrt((1 + r_national)(1 + r_proxy)) - 1`	Base = national or log-blend (c4 #8)
+sch_rule_expert_defaults	A	are `Expert Heuristic` starting points, not baked-in assumptions (SKILL.md Guardrail 3): expose `L` and `f_min` as live sliders	numeric defaults are expert heuristics exposed as sliders (c4 #19)
+reno_pass_through_rule	S	**1.0** for M2/M3 and **0.5** for M4 when the renovation came after the subject's prior sale $t_0$ (it is not in $P_0$), else **0.0** for M2/M3/M4	M2/M3/M4 pass-through by renovation timing (c4 #1)
+reno_pass_through_m4	S	(all three are anchored on $P_0$, which already prices it; lower weight in M4 to avoid double-counting normal upkeep embedded in repeat-sales CAGR)	M4 half pass-through, pre-t0 renovation already in P0 (c4 #1)
+reno_pass_through_m6_m7	S	**1.0** for M6/M7 unless the model already captures renovation	M6/M7 pass-through (c4 #1)
+macro_modes_set	S	`No Cooling` (0%), `Base`, `CBS National`, `CBS District`, and `Local Proxy Curve` (only when Phase 5B ran); bundle ids `none|base|national|district|proxy`, default `base` when a proxy curve exists, else `district`	Five macro modes, ids, conditional default (c4 #8)
+macro_base_blend	S	`Base` is CBS National when no proxy curve exists, otherwise the ½ national + ½ proxy log-blend	Base definition (c4 #8)
+macro_base_why	S	a few-gush proxy curve drifts with its deal mix, while the apartment-dominated national index under-reacts to the local segment	Base rationale (c4 #8)
+m5_l_fmin_sliders	S	Useful life $L$ and floor $f_{\text{min}}$ are `Expert Heuristic` starting points	M5 L and f_min are expert heuristics (c4 #19)
+db_card1_modes	D	(`No Cooling`, `Base`, `CBS National`, `CBS District`, `Local Proxy Curve` when present; initially `default_macro`)	Card 1 mode labels + default (c4 #8)
+db_card2_l_fmin	D	plus `L` / `f_min` sliders (`residual_params`, `Expert Heuristic`) when M5 is active	Card 2 L / f_min sliders (c4 #19)
+c5_missing_input_ask	S	ask the user to place it at a named path	c5(a) missing file/attachment: ask the user to place it at an expected path
+c5_missing_input_never_search	S	Never search the user's home, personal, or Windows folders for it	c5(a) never search personal folders for missing inputs
+c5_tax_xls_is_html	S	secapp `.xls` downloads are usually HTML tables (UTF-8 with BOM)	c5(b) Tax Authority .xls is an HTML table
+c5_tax_key_format	S	`GGGGGG-PPPP-SSS-SS`	c5(b) gush key format
+c5_cap_cross_validate	S	Cross-validate each fetched $C_Y$ against the export	c5(d) fetched caps confirmed by cap-split rows in the export
+c5_cbs_prefer_api	S	Prefer the CBS API	c5(c) CBS API preferred
+c5_cbs_verify_live	S	verify series codes live	c5(c) CBS codes are verified live, not hardcoded
+c5_cbs_chain_link	S	chain-link earlier periods to the national series and label them chain-linked	c5(c) district series chain-linked to national before its start
+c5_cbs_bimonthly	S	a value labeled month M covers months M and M+1	c5(c) bi-monthly label convention
+c5_proxy_shared_gush_cluster	S	cluster by `gush × settlement label`	c5(e) shared gush clustered by gush x settlement label
+c5_proxy_mislabel_screenshot	S	confirm a suspected mislabel against the user's GovMap screenshot before reassigning	c5(e) mislabels confirmed on GovMap screenshot before reassignment
+c5_identical_halves	S	Two identical `0.50` rows	c5(f) two identical 0.50 rows are ambiguous
+c5_identical_halves_flag	S	exclude the deal as `SHARED_LOT_050_AMBIGUOUS` pending geometry	c5(f) ambiguous identical halves excluded pending geometry
+c5_A_tax_html	A	usually an HTML table (UTF-8 with BOM)	c5(b) fetch_tax_deals export format
+c5_A_tax_key	A	`GGGGGG-PPPP-SSS-SS`	c5(b) fetch_tax_deals key format
+c5_A_cap_export_confirmed	A	"export_confirmed"	c5(d) statutory caps record export confirmation
+c5_A_cbs_api_url	A	`https://api.cbs.gov.il/index/data/price?id=<code>&format=json&download=false&startPeriod=MM-YYYY&endPeriod=MM-YYYY&PageSize=1000`	c5(c) CBS API price endpoint
+c5_A_cbs_catalog	A	index/catalog/chapter?id=aa	c5(c) CBS catalog entry point
+c5_A_cbs_verify_live	A	verify live	c5(c) CBS API facts marked verify live
+c5_A_cbs_six_districts	A	one national housing price series and six district series	c5(c) national vs six district series
+c5_A_cbs_chain_linked	A	"chain_linked": true	c5(c) chain-linked district periods are labelled
+c5_A_cbs_bimonthly	A	a value labeled month M covers months M and M+1	c5(c) bi-monthly convention in fetch_cbs_index
+c5_A_identical_halves	A	SHARED_LOT_050_AMBIGUOUS	c5(f) pseudocode flags ambiguous identical halves
+c5_cbs_table_api_default	S	CBS API (`api.cbs.gov.il`); web search fallback	c5(c) fetch_cbs_index default is the CBS API
+c6_nature_filter	S	**Dwelling-nature filter:** before fitting, keep only proxy deals whose `מהות` matches the subject's dwelling nature	c6 proxy rows filtered to the subject's dwelling nature before the fit
+c6_nature_filter_why	S	A mixed-nature curve tracks the deal mix, not the segment's prices.	c6 why the nature filter
+c6_hedonic_curve	S	**Curve — Time-Dummy Hedonic:** Fit log-price time fixed effects on **semi-annual** periods	c6 hedonic time-dummy is the curve, semi-annual periods
+c6_cluster_fe_equation	S	$$\ln(P_{i,t}) = \alpha_{c(i)} + \beta_1 \ln(\text{area}_i)	c6 cluster (gush x settlement label) fixed effects in the equation
+c6_cluster_fe_def	S	cluster fixed effects ($\alpha_c$, one per `gush × settlement label` cluster above)	c6 cluster FE defined at gush x settlement label
+c6_merge_thin_early	S	merge thin early periods (e.g., the first year into one annual period); never merge the latest period, which defines $T$	c6 thin early periods merged, latest period never merged
+c6_robust_trim	S	drop deals with $|\text{residual}| > 3.5 \times 1.4826 \times \text{MAD}$, refit (two passes), and log the trimmed count	c6 robust residual trim 3.5 MAD, count logged
+c6_smoothing	S	precision-weighted (inverse-variance, $\text{SE}^{-2}$) mean over a centred 3-period window (2 at the ends)	c6 precision-weighted 3-period smoothing
+c6_smoothing_why	S	so $\gamma_T$ blends the last 2 periods and a final period with few deals cannot drive $r_{\text{time}}$ alone; propagate SEs through the same weights	c6 why endpoint smoothing; SEs propagated
+c6_rtime_smoothed	S	on the smoothed curve: $r_{\text{time}}(t \rightarrow T)	c6 r_time read off the smoothed curve
+c6_refs_pointer	S	Formulas: `references/adapters_and_schema.md` §4.	c6 proxy formulas live in references
+c6_bmn_diagnostic	S	(Bailey-Muth-Nourse / BMN)** on same-size pairs: cross-check the curve's shape; report it, do not weight it.	c6 BMN is a diagnostic cross-check
+c6_side_by_side	S	always report both (and CBS National) side by side per period	c6 proxy vs CBS slopes always side by side
+c6_fe_table	S	**Cluster fixed-effect table:** report each cluster's $\alpha_c$ (SE, n) relative to the subject settlement	c6 settlement-level FE table
+c6_fe_subject_cluster	S	whose clean deals enter the fit as their own cluster and stay primary	c6 subject settlement deals are their own cluster in the fit, stay primary
+c6_fe_table_is_peer_evidence	S	This table is the evidence for the Strict Separation Rule's price-level check; without it a neighbour stays trend-only.	c6 FE table is the evidence for the c3 peer price-level check
+c6_ref_section	A	## 4. Proxy Time-Trend Method (SKILL.md Phase 5B)	c6 references section with proxy formulas
+c6_ref_periods	A	`period(d)` = `YYYYH1` (months 1–6) or `YYYYH2`	c6 semi-annual period labels
+c6_ref_trim	A	`|e_i| > 3.5 × 1.4826 × MAD`	c6 trim threshold formula
+c6_ref_smooth_w	A	`w_kq = (1/SE_q²) / Σ_{q∈W_k} (1/SE_q²)`	c6 precision weights
+c6_ref_rtime_se	A	`SE(ln(1 + r_time)) = sqrt(cᵀ Σ_γ c)`	c6 SE of r_time via contrast
+c6_ref_bmn	A	it checks the shape and is not weighted	c6 BMN diagnostic only
+c6_ref_fe_gap	A	`exp(α_c − α_subject) − 1`	c6 cluster price-level gap vs subject
+c7_p8_offline	S	every number and table must still render offline	c7 #20 Phase 8: CDN assets optional, offline rendering required
+c7_p8_disclaimer	S	Show the Guardrail 5 disclaimer in the dashboard header or footer	c7 #21 Phase 8: disclaimer in the dashboard
+c7_p8_headless	S	run its QA checklist headlessly when Node is available	c7 Phase 8: headless QA pointer
+c7_db_offline	D	* **Offline Fallback:**	c7 #20 offline fallback rule
+c7_db_chart_guard	D	`typeof Chart === 'undefined'`	c7 #20 guard every Chart.js call
+c7_db_canvas_note	D	hide each chart canvas and show an inline note in its place	c7 #20 canvases replaced by an inline note
+c7_db_disclaimer	D	* **Advisory Disclaimer (SKILL.md Guardrail 5):**	c7 #21 disclaimer in header/footer
+c7_db_disclaimer_text	D	**not** a certified real-estate appraisal (`שומת מקרקעין מוסמכת`)	c7 #21 same wording as Guardrail 5
+c7_db_label_lanes	D	* **Label Collision Avoidance:**	c7 forest label lane rule
+c7_db_label_greedy	D	first lane where it clears every label already placed	c7 greedy first-fit lanes (= oracle assign_label_lanes)
+c7_qa_offline	D	* [ ] **Offline fallback:**	c7 QA 14
+c7_qa_disclaimer	D	* [ ] **Advisory disclaimer:**	c7 QA 15
+c7_qa_labels	D	* [ ] **Forest label collisions:**	c7 QA 16
+c7_qa_headless	D	## 5. Headless QA Recipe	c7 headless QA recipe section
+c7_qa_headless_jsdom	D	`node` + `jsdom`	c7 headless QA tooling
+c7_qa_headless_nan	D	no `NaN`, `undefined` or `Infinity`	c7 headless leaf-text assertion
+c7_qa_headless_capex	D	changes net value (`μ − CapEx`) but leaves `σ_total`	c7 headless CapEx/sigma invariant
+c7_qa_headless_macro	D	switching macro mode changes `μ`	c7 headless macro invariant
+c9_bid_walk_away_round_down	S	round it **down** to the step instead, so it never exceeds `rebuild_ceiling_low` (this always applies when the ceiling binds and is off the step grid).	c9/c10: walk-away rounds down whenever nearest would exceed an active ceiling
+c9_sch_walk_away_round_down	A	unless that would exceed `rebuild_ceiling.low_nis`, in which case it is rounded **down** (never above `rebuild_ceiling.low_nis`)	c9: schema field rule matches SKILL.md walk-away rounding
+c9_db_walk_away_round_down	D	rounded down to the step whenever nearest rounding would exceed the active rebuild ceiling	c9: dashboard engine rounds a ceiling-bound walk-away down
+c9_sch_round_step_build_time	A	The bundle stores the step for the build-time `netMu`; the dashboard recomputes the tier live from `netMu`.	c9: round_step_nis is the build-time tier; dashboard recomputes live
+c9_sch_cbs_mcp_hook	A	**Future MCP/API hook:** MCP wrapper around the CBS price-index API above	c9: CBS hook is an MCP wrapper of the documented API
+bid_walk_never_exceeds_ceiling	S	If the rounded walk-away would exceed an active `rebuild_ceiling_low`, round it **down** to the step instead	Walk-away rounding never exceeds an active rebuild ceiling (c10)
+phase1_address_parcel_mismatch	S	**Address ↔ parcel consistency check (`ADDRESS_PARCEL_MISMATCH`):**	c12: Phase 1 compares the address (incl. the number on the house) with the parcel from every source
+phase1_mismatch_stop_and_ask	S	**stop and raise it explicitly**	c12: any address/parcel disagreement is raised to the user, never resolved silently
+phase1_mismatch_pause	S	ask the user which `(gush, parcel, sub_parcel)` is the subject (`[PAUSE]`)	c12: the user decides the subject parcel
+phase1_mismatch_record	S	keep the mismatch as a forensic finding plus a due-diligence item	c12: decision recorded with provenance, mismatch kept for Tabu check
+gate1_mismatch_resolved	S	Any `ADDRESS_PARCEL_MISMATCH` must be resolved by the user, not by inference, before Gate 1 passes.	c12: Gate 1 requires the mismatch resolved by the user
+phase5a_govmap_reading_ref	S	**Read GovMap cards, house-number labels and orthophotos per `references/govmap_reading.md`.**	c13: Phase 5A points to the GovMap reading guide
+phase5a_dwelling_count_conflict	S	**Dwelling-count check (`DWELLING_COUNT_CONFLICT`):**	c13: labels / aerial / user / part_sold disagreement on home count is named
+phase5a_dwelling_stop_ask	S	**stop and ask the user** (`[PAUSE]`): list the evidence with its source and name the cues to check	c13: the user resolves a dwelling-count conflict
+phase5a_no_label_or_halving	S	Do not settle it from the label count, and do not halve the lot only because the user said duplex.	c13: neither one label nor "duplex" alone settles the lot share
+phase5a_equal_split_estimate	S	**An equal split of a shared parcel without a `נסח טאבו` / `הסכם שיתוף` is `user_estimate`**	c13: an unverified equal split is an assumption
+phase5a_split_dd_sensitivity	S	add a due-diligence item to confirm the split and report a lot-share sensitivity	c13: split gets a DD item and a sensitivity
+catb_split_from_registry	S	the split comes from the registry, see `references/govmap_reading.md`	c13: Category B split is a registry fact, not an orthophoto reading
+gov_core_rule	G	GovMap images are evidence, not facts.	c13: guide core rule
+gov_label_not_per_dwelling	G	One label is drawn per building or entrance, **not per dwelling**.	c13: one house number does not mean one home
+gov_mirror_cues	G	**Two or more different cue types that repeat in mirror image** are evidence of two homes. One label alone never decides it.	c13: dwelling count from repeated independent cues
+gov_conflict_code	G	**`DWELLING_COUNT_CONFLICT`:** when any two of these disagree on how many homes stand on the subject parcel, **stop and ask the user** (`[PAUSE]`).	c13: conflict raised to the user
+gov_split_registry	G	**The split is a registry fact.**	c13: split only from Tabu / co-ownership agreement
+gov_split_user_estimate	G	Tag it `user_estimate` (also when the user says "assume equal").	c13: assumed equal split is user_estimate
+gov_split_sensitivity	G	Report a lot-share sensitivity: the land component and the headline value at the equal share and at least one smaller and one larger share.	c13: split sensitivity reported
+gov_auto_cue_not_finding	G	An automatic colour test (for example a blue-blob area threshold) is a cue to look again, not a finding.	c13: automated pool detection must be confirmed by eye
+gov_050_rule_link	G	When one building carries one label and there is no second sale, it stays `INCOMPLETE_SHARE`.	c13: ties aerial reading to Phase 4 step 5
+routing_bundled_govmap_tool	S	**Bundled GovMap tool (`resolve_parcel`, `fetch_parcel_geometry`):** the skill ships `scripts/govmap/govmap_parcels.py`	c14: the GovMap browser tool is bundled and routed to its adapters
+routing_govmap_ask_install	S	Use it when Python and network access are available (ask before the one-time install); otherwise use the manual GovMap prompts.	c14: tool use is conditional, install needs consent, manual fallback kept
+routing_govmap_tool_not_decider	S	the tool prepares evidence, it does not decide the dwelling count or the subject parcel.	c14: tool output never settles dwelling count / subject parcel
+gov_bundled_tool_pointer	G	the bundled tool is `scripts/govmap/govmap_parcels.py`	c14: guide points at the bundled tool

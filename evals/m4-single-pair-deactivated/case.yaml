@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: m4-single-pair-deactivated
+expected_outcome: |
+  Only pair A qualifies (B span 4.08 < 5 yrs; C major expansion 80 > 25 sqm; D end sale 52.6 months
+  old; E YEAR_BUILT_REGRESSION 2008 -> 1995; F part_sold tier 0.50 vs 1.00). Fewer than 2 pairs
+  qualify, so M4 is deactivated (0%). Weights renormalise to M1 47.1%, M3 29.4%, M5 23.5%. Pair A is
+  shown only as a non-weighted sensitivity reference (cooled CAGR about 4.7%, implied value about
+  3.24M). Numbers reproduced by tests/test_valuation.py::M4Qualification.

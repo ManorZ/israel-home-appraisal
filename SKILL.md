@@ -1,14 +1,16 @@
 ---
 name: israel-home-appraisal
 description: >-
-  End-to-end, evidence-based residential property appraisal and buyer offer-strategy
-  workflow for Israel (apartments, duplexes, detached houses, garden units, penthouses,
-  or buildable plots across any city, town, moshav, or settlement). Guides the user
-  step-by-step to supply official government inputs (Tax Authority, GovMap, CBS, Tabu,
-  local GIS) via pluggable manual-or-MCP adapters, performs forensic data cleaning,
-  runs an adaptive multi-method valuation with Law-of-Total-Variance uncertainty bands,
-  estimates immediate buyer CapEx and legal risks, and outputs a self-contained
-  interactive HTML dashboard.
+  Use when someone wants to value, appraise, price-check, or bid on a home or plot in
+  Israel: an apartment, garden unit, penthouse, duplex, detached house, or buildable lot
+  in any city, town, moshav, or settlement. Triggers include "is the asking price fair?",
+  "how much should I offer?", "what is this house worth?", a seller pricing a listing,
+  gush/chelka (גוש/חלקה) parcel numbers, a Tax Authority real-estate transactions
+  export (מידע נדל"ן), GovMap parcel lookups or screenshots, the CBS dwelling price
+  index (מדד מחירי דירות), a Tabu extract (נסח טאבו), or Hebrew requests such as
+  "שומה לדירה", "הערכת שווי" or "כמה להציע על הבית". Use it even when the user only
+  pastes a listing, an address, or a table of nearby sales and wants a fair price or an
+  offer, even without the words "appraisal" or "valuation".
 ---
 
 # Israel Home Appraisal Skill
@@ -39,13 +41,17 @@ Every external data request uses an abstract **Adapter ID** defined in `referenc
 | :--- | :--- | :--- | :--- |
 | `resolve_parcel` | Address $\leftrightarrow$ `(gush, parcel, sub_parcel)` + boundary map | User prompt (GovMap / `nadlan.gov.il`) | GovMap MCP / API |
 | `fetch_tax_deals` | Raw transaction exports by gush (no settlement filter!) | User uploads `.xls` / `.xlsx` / `.csv` from `secapp.taxes.gov.il` | Tax Authority scraper / MCP |
-| `fetch_parcel_geometry` | Registered lot area, status, unit count, orthophoto cues | User pastes GovMap `חלקות` card + optional screenshot | GovMap `PARCEL_ALL` API / Parquet |
+| `fetch_parcel_geometry` | Registered lot area, status, unit count, orthophoto cues (how to read them: `references/govmap_reading.md`) | User pastes GovMap `חלקות` card + optional screenshot | GovMap `PARCEL_ALL` API / Parquet |
 | `fetch_statutory_params` | Current VAT rate, Mas Shevach exemption caps per year | Web search / official gov lookup (ask user if offline) | Statutory rates MCP / JSON feed |
-| `fetch_cbs_index` | Official CBS Housing Price Index (national + district) | Web search / CBS API (`cbs.gov.il`) | CBS API MCP |
+| `fetch_cbs_index` | Official CBS Housing Price Index (national + district) | CBS API (`api.cbs.gov.il`); web search fallback | CBS API MCP |
 | `fetch_planning_zoning` | Building file, permitted area, `תב"ע`, open-lot zoning | User prompt (local committee GIS / `mavat.iplan.gov.il`) | Mavat / local GIS MCP |
 | `fetch_tabu_extract` | Official ownership, area, easements, warnings | User optional upload (`נסח טאבו` PDF) | Land Registry API / parser |
 
 **Routing rule:** Before asking the user for any input, check if a live tool/MCP/web-search matching that Adapter ID is available in the current session. If available, call it automatically and present a concise verification summary. If not, issue the exact guided manual prompt from the phase below.
+
+**Bundled GovMap tool (`resolve_parcel`, `fetch_parcel_geometry`):** the skill ships `scripts/govmap/govmap_parcels.py`, a headless-browser tool that returns `חלקות` cards for parcels, resolves addresses to parcels, and captures streets + aerial frames per parcel (`--visual`). Setup and usage: `scripts/govmap/README.md` (one-time `bash scripts/govmap/setup.sh`). Use it when Python and network access are available (ask before the one-time install); otherwise use the manual GovMap prompts. Interpret its output per `references/govmap_reading.md`: the tool prepares evidence, it does not decide the dwelling count or the subject parcel.
+
+**Missing inputs:** If an expected file or attachment (export, screenshot, extract) is not in the session, ask the user to place it at a named path (e.g., `./inputs/gush-<N>.xls`) and wait. Never search the user's home, personal, or Windows folders for it: they hold private files, and a stray file from another property would leak into this valuation (Guardrail 1).
 
 ---
 
@@ -56,15 +62,15 @@ Classify the subject early (Phase 1) because **different property types require 
 | Dimension | Category A: Detached / Plot (`בית בודד` / `מגרש`) | Category B: Semi-Detached / Duplex (`דו-משפחתי` / `קוטג'`) | Category C: Condo / Apartment (`דירה` / `דירת גן` / `פנטהאוז`) |
 | :--- | :--- | :--- | :--- |
 | **Primary unit of comparison** | Whole property + marginal lot & built value | Whole unit + half/measured share of parcel | Price per sqm built (normalized for floor, balcony, garden, parking) |
-| **Parcel-area lookup needed?** | **Mandatory** for recent comps + subject | **Mandatory** (verify equal vs. unequal split on orthophoto!) | **Skip** for standard towers; verify building parcel only for urban renewal (`תמ"א 38` / `פינוי-בינוי`) |
+| **Parcel-area lookup needed?** | **Mandatory** for recent comps + subject | **Mandatory** (check the dwelling count on the orthophoto; the split comes from the registry, see `references/govmap_reading.md`) | **Skip** for standard towers; verify building parcel only for urban renewal (`תמ"א 38` / `פינוי-בינוי`) |
 | **Must collect extra attributes** | Corner lot, view/open land, pool, accessory units, unutilized building rights | Shared walls, `מושע` vs. condo registration (`תת-חלקה`), private garden area | Floor/total floors, elevator, registered parking spots, storage (`מחסן`), balcony/roof/garden sqm, `ממ"ד`, exposure, building age, renewal stage |
-| **Key data trap to watch** | `built_area == lot_area` entry errors; exemption-cap splits across `מהות` | `part_sold = 0.50` representing 100% of one duplex unit! | Unregistered renovations; balcony/garden counted inconsistently in Tax Authority area; `תת-חלקה` mismatch |
+| **Key data trap to watch** | `built_area_sqm == registered_lot_sqm` entry errors; exemption-cap splits across `מהות` | `part_sold = 0.50` representing 100% of one duplex unit! | Unregistered renovations; balcony/garden counted inconsistently in Tax Authority area; `תת-חלקה` mismatch |
 | **Method M5 (Residual Land / Cost)** | Active (primary floor or main model for tear-downs/plots) | Active as secondary floor only if land split is reliable | **Disabled** (replace with Gross-Yield Check M7 if rent data exists) |
 
-Also classify **data density** after cleaning (Phase 4):
-- **Dense** ($n \ge 20$ comparable clean deals in last 18 months): Tighten recency window to 6–18 months; enable Hedonic OLS (M6) if collinearity passes; prioritize Direct Comps (M1).
-- **Moderate** ($n = 6\text{--}19$ clean deals in last 24–36 months): Use 24–48 month window with explicit time adjustments; combine M1 with available anchoring/index/cost methods.
-- **Sparse** ($n < 6$ clean deals in last 36 months): Trigger the **Proxy-Gush Time-Trend Protocol** (Phase 5) strictly for estimating regional slope; widen uncertainty bands; emit an explicit Low-Sample Confidence Warning.
+Also classify **data density** after cleaning (Phase 4). Tiers are checked in order (Dense, then Moderate, then Sparse), so every dataset gets exactly one tier:
+- **Dense** ($n \ge 20$ comparable clean deals in last 18 months): Tighten recency window to 6–18 months; enable Hedonic OLS (M6) only if $n \ge 25$ and collinearity passes; prioritize Direct Comps (M1). Proxy time-trend is optional.
+- **Moderate** (not Dense, and $n \ge 6$ clean deals in last 36 months): Use 24–48 month window with explicit time adjustments; combine M1 with available anchoring/index/cost methods. Proxy time-trend is recommended.
+- **Sparse** ($n < 6$ clean deals in last 36 months): The **Proxy-Gush Time-Trend Protocol** (Phase 5) is mandatory, strictly for estimating regional slope; widen uncertainty bands; emit an explicit Low-Sample Confidence Warning.
 
 ---
 
@@ -95,7 +101,9 @@ Ask the user in **one compact message** for:
      - Optional **excluded parcel ranges** (e.g., neighboring village expansion inside the same gush number, agricultural fields, commercial zones).
   4. Cross-check `(gush, parcel, sub_parcel)` against `https://www.nadlan.gov.il` to verify unit metadata (never trust street address alone—always match parcel ID + at least two physical traits such as built area, year built, or room count).
 
-**Gate 1:** Never proceed until `(gush, parcel, sub_parcel)` is confirmed uniquely and shared-gush boundaries are documented.
+- **Address ↔ parcel consistency check (`ADDRESS_PARCEL_MISMATCH`):** Compare every identifier you have for the subject: the address the user gives, the number physically on the house (with its letter suffix, e.g. `12` vs `12א`), any `(gush, parcel)` or GovMap card the user pasted, listing/broker details, and what GovMap or the registry returns for each (address → parcel, and the house-number label drawn on the parcel). When any two disagree (the address resolves to another parcel, the parcel carries another house number, a pasted card belongs to a neighbouring parcel, or several parcels are candidates), **stop and raise it explicitly**: list each identifier side by side with its source, say what differs, and ask the user which `(gush, parcel, sub_parcel)` is the subject (`[PAUSE]`). Do not settle it yourself by picking the parcel the address search returns, the GovMap label or the most plausible reading: signs on site, municipal numbering and the registry often disagree, and the wrong parcel changes the lot area, the comps and every number downstream. Record the user's answer with its provenance (`user_observed` for a site visit, `verified_doc` for a Tabu extract), and keep the mismatch as a forensic finding plus a due-diligence item (confirm the registered address against the `נסח טאבו` and the contract).
+
+**Gate 1:** Never proceed until `(gush, parcel, sub_parcel)` is confirmed uniquely and shared-gush boundaries are documented. Any `ADDRESS_PARCEL_MISMATCH` must be resolved by the user, not by inference, before Gate 1 passes.
 
 ### Phase 2 — Raw Tax Authority Export (`fetch_tax_deals`)
 **Goal:** Capture **complete, unbiased** transaction histories with zero dropped split-tax rows.
@@ -104,18 +112,21 @@ Ask the user in **one compact message** for:
   - **Filter by `גוש` number ONLY** (e.g., `מגוש X עד גוש X`). **Do NOT filter by settlement name (`יישוב`)** — Tax Authority settlement tags are frequently misassigned across adjacent towns and will silently drop half of split-cap transactions!
   - **Select property type:** `דירת מגורים` (all residential sub-types — **never** restrict solely to `קוטג' חד משפחתי` or `דירה בבית קומות`, as valid homes and split rows frequently carry inconsistent `מהות` labels).
   - **Date window:** Recommend last **10–15 years** (or full available range) to capture repeat-sales pairs and the subject's prior sale.
+  - **File format:** secapp `.xls` downloads are usually HTML tables (UTF-8 with BOM), not spreadsheets: parse them as HTML. The `גוש חלקה` cell is keyed `GGGGGG-PPPP-SSS-SS` (gush-parcel-sub_parcel-suffix); see `fetch_tax_deals`.
   - **Special case — suspected missing halves:** If a transaction still shows `sum(part_sold) < 1.0` after gush-level export, ask for a targeted parcel export *without* restricting property type (to catch rows classified as land/building rights).
-  - **Sparse market note:** If the target neighborhood has very few transactions (or the user suspects a macro turning point isn't visible locally), proactively offer to accept **2–3 adjacent proxy gushim** of similar property type strictly for **time-slope estimation** (Phase 5).
+  - **Sparse market note:** If the target neighborhood has very few transactions (or the user suspects a macro turning point isn't visible locally), proactively offer to accept **2–4 adjacent proxy gushim** of similar property type strictly for **time-slope estimation** (Phase 5).
 
 ### Phase 3 — Statutory Parameters & Macro Index Lookup (`fetch_statutory_params`, `fetch_cbs_index`)
 Perform automatically via web search / API (or ask user if offline):
-1. **Capital Gains Tax Exemption Ceilings (`תקרת פטור מס שבח דירה יחידה`):** Retrieve the official statutory ceiling for every transaction year in the dataset (including the current valuation year) so the forensic cap-split detector runs dynamically with zero stale numbers.
+1. **Capital Gains Tax Exemption Ceilings (`תקרת פטור מס שבח דירה יחידה`):** Retrieve the official statutory ceiling for every transaction year in the dataset (including the current valuation year) so the forensic cap-split detector runs dynamically with zero stale numbers. Cross-validate each fetched $C_Y$ against the export: two or more rows of year $Y$ at one common `sale_value` within the detector's 1,000 NIS of $C_Y$ confirm it; if none appear, or rows cluster at a different nearby value, re-check the source before trusting the detector.
 2. **VAT Rate (`מע"מ`):** Retrieve the active Israeli VAT rate for construction/CapEx gross-up calculations.
 3. **CBS Housing Price Index (`מדד מחירי דירות`):** Retrieve the official **national** index **and the full period-by-period series for the matching administrative district** (`ירושלים`, `צפון`, `חיפה`, `מרכז`, `תל אביב`, `דרום`) covering:
    - The subject's prior-sale period (if applicable),
    - Every recent comparable transaction period (bi-monthly/monthly series table or CSV — **do not** substitute flat per-year haircuts across different months in the same calendar year),
    - Exact peak period **separately for national and district** (peaks and drawdowns frequently differ between national and district series),
-   - Latest published bi-monthly period (flag provisional values per CBS convention — last ~3 published values are provisional).
+   - Latest published bi-monthly period. Flag as provisional the last 3 published values (approximately; follow CBS's own provisional marking).
+   - Prefer the CBS API (endpoints and catalog in `fetch_cbs_index`; verify series codes live, they can change). District series start later than national: chain-link earlier periods to the national series and label them chain-linked.
+   - Bi-monthly convention: a value labeled month M covers months M and M+1, so a sale in month m uses the mean of the labels covering it (m−1 and m).
 4. **Construction / Renovation Benchmarks:** Retrieve current market ranges (before VAT) relevant to the subject's region and build tier, strictly as **documented starting defaults** exposed to live sliders.
 
 ### Phase 4 — Forensic Cleaning & Transaction Reconciliation
@@ -128,41 +139,53 @@ Run this exact pipeline on the raw Tax Authority exports **before** computing an
    - Also scan for same `(gush, parcel, sale_date)` with differing `sub_parcel` or `מהות` (split tax assessments frequently reclassify the excess row above the exemption ceiling under a different `מהות` or settlement tag!).
    - Sum `שווי מכירה` (`sale_value`) and `חלק נמכר` (`part_sold`).
    - **Anti-double-counting guard for `תמורה מוצהרת` (`declared_consideration`):** On split-cap filings, one row occasionally records the *full* deal consideration instead of just that row's share. Before summing `declared_consideration`, check whether `count(rows) > 1` **and** (`max(row.declared_consideration) >= 0.98 * sum(row.sale_value)` **or** `sum(row.declared_consideration) > 1.05 * sum(row.sale_value)`). If triggered, **do not sum** `declared_consideration` — take the single deduplicated deal consideration (`max(row.declared_consideration)`) and flag `DECLARED_FULL_DEAL_DUPLICATED`. Otherwise, sum `declared_consideration` across rows normally.
-   - Flag rows where reconciled `sale_value != declared_consideration` (tax assessment override) for sensitivity checking.
+   - Flag `ASSESSMENT_OVERRIDE` where the reconciled `sale_value` and `declared_consideration` differ by more than 1 NIS (`|sale_value - declared_consideration| > 1`, tax assessment override) for sensitivity checking.
 4. **Run the Dynamic Exemption-Cap Split Detector:**
-   - For every grouped deal (and individual row) in year $Y$ with statutory ceiling $C_Y$:
-     - Flag if `|row_value - C_Y| <= 1,000` or `|row_value - 0.5 * C_Y| <= 1,000` (classic single-residence cap split or 50/50 co-owner split).
+   - For every grouped deal in year $Y$ with statutory ceiling $C_Y$, test each row's `sale_value` **and** the deal's summed `sale_value` (a split can sit in either):
+     - Flag if `|sale_value - C_Y| <= 1,000` or `|sale_value - 0.5 * C_Y| <= 1,000` for any tested value (classic single-residence cap split or 50/50 co-owner split).
      - Flag if `sum(part_sold) < 0.99` (potentially missing partner row) OR `sum(part_sold) > 1.01` (likely duplicated `1.00 + 1.00` indicator on split rows — verify total value is the *sum*, not doubled!).
 5. **Disambiguate `part_sold = 0.50` (Critical for Category B / Shared Plots):**
+   - A deal counts as a `0.50` share when its grouped `part_sold` sum is within ±0.02 of 0.50 (`|part_sold_sum - 0.50| <= 0.02`), so rounded portal fractions are not missed.
    - **Never** naively multiply a `0.50` sale by 2!
+   - Two identical `0.50` rows (all eight step-1 fields equal) in one export on the same parcel and date, with no other `0.50` history on the parcel, are ambiguous: one whole unit filed once per co-owner (count one row) or both halves of the parcel (sum both). Detect this on the rows as exported, before step 1 merges them, and exclude the deal as `SHARED_LOT_050_AMBIGUOUS` pending geometry (dwelling count and lot split).
    - Check: (a) Are there two historical transactions at `0.50` on the same parcel showing consistent single-unit pricing? (b) Does the orthophoto show two dwellings on an undivided parcel (`מושע`)? If yes, classify `0.50` as **one complete residential unit**. Otherwise, mark as **incomplete / needs verification**.
-6. **Filter invalid / non-market records (log every exclusion with reason):**
+6. **Filter invalid / non-market records (log every exclusion with reason; excluded deals stay in the audit table):**
    - Exclude tiny fractional transfers (`part_sold < 0.25`, unless verified condo unit) — e.g., intra-family buyouts or inheritance adjustments.
-   - Exclude `year_built == 0` or `built_area <= 5` sqm (typically land/rights-only filings).
+   - Exclude from price comps every other deal with `sum(part_sold) < 0.99` that step 5 does not resolve as one complete unit (reason `INCOMPLETE_SHARE`): its price covers only part of a unit.
+   - Exclude `year_built == 0` or `built_area_sqm <= 5` sqm from house comps (typically land/rights-only filings). Keep a `built_area_sqm <= 5` filing with a complete share as a **land/plot reference** when the subject is a plot/tear-down or M5 / the Economic Ceiling needs a land reference.
    - Flag `non-arm's-length` / extreme statistical outliers (verify context before removing; e.g., check if price falls $>3$ MADs from cohort median).
 7. **Build Subject History & Repeat-Sales Pairs:**
    - Extract the subject's own prior sale(s) if present in the cleaned data.
    - Match all repeat-sales pairs `(t1, t2)` on the same `(gush, parcel, sub_parcel)` (matching `part_sold` tier). Tag each pair as **Similar Built Area** ($|\Delta \text{area}| \le \max(25\text{ sqm}, 15\%)$) or **Major Expansion** (excluded from pure time-trend CAGR!).
+   - **Flag `YEAR_BUILT_REGRESSION`** over all grouped deals, excluded ones included: when a transaction's `year_built` is older than the maximum `year_built` of **any** earlier transaction on the same `(gush, parcel, sub_parcel)` (for some earlier `t1`: `t2.year_built < t1.year_built`, regardless of whether built area changed; `year_built == 0` is unknown and skipped), tag it `YEAR_BUILT_REGRESSION`. Pair qualification needs the flag before geometry arrives; Phase 5A verifies it.
 8. **Report a concise Data Audit Gate** to the user: raw rows $\rightarrow$ cleaned full/unit deals, count of recent comps, excluded rows & reasons, cap-split anomalies resolved, and unresolved flags requiring verification.
 
 ### Phase 5 — Comps Geometry & Optional Proxy Time-Trend (`fetch_parcel_geometry`, Proxy Gushim)
 **Part A — Physical Geometry (Categories A & B only):**
 - Select the recent comparable pool (e.g., last 2–5 years depending on density, plus the subject if not already captured).
 - For **Category A/B**, prompt the user `[PAUSE]` (if no GovMap API/MCP is active) with a numbered table of exact `גוש X חלקה Y` queries to copy-paste back `שטח רשום (מ"ר)` and visual dwelling count (`בודד` / `דו` / unequal split measured via GovMap measure tool + notable features such as pool, corner, open view, post-sale construction).
+- **Read GovMap cards, house-number labels and orthophotos per `references/govmap_reading.md`.** **Dwelling-count check (`DWELLING_COUNT_CONFLICT`):** when the house-number labels, the aerial cues, the user's description or the `part_sold` history disagree on how many homes stand on the subject parcel, **stop and ask the user** (`[PAUSE]`): list the evidence with its source and name the cues to check (balconies, pergolas, carport roofs, entrances, roof breaks). Do not settle it from the label count, and do not halve the lot only because the user said duplex. Record the answer as `user_observed` (with the cues) or `verified_doc`, and keep the conflict as a forensic finding. **An equal split of a shared parcel without a `נסח טאבו` / `הסכם שיתוף` is `user_estimate`**, even when the user says to assume it: add a due-diligence item to confirm the split and report a lot-share sensitivity (the equal share plus at least one smaller and one larger share).
 - **Mandatory Post-Geometry Sanity Check:**
-  - Flag **Lot-Area == Built-Area errors** (`|built_area - reg_lot_sqm| <= 2`) on single-family/duplex homes (common Tax Authority clerical error). Exclude those from net-land-per-sqm and built-area regressions!
-  - Flag suspicious `built_area` jumps relative to dwelling type or implausible $\text{NIS/m}^2$ lot values (e.g., undivided `0.50 + 0.50` duplex plot vs. half-plot).
+  - Flag **Lot-Area == Built-Area errors** (`|built_area_sqm - registered_lot_sqm| <= 2`) on single-family/duplex homes (common Tax Authority clerical error). Exclude those from every built-area-dependent use (M1 built-area adjustments, M5 net-land-per-sqm, M6 / built-area regressions) and list them in the excluded-deals audit as `LOT_AREA_EQ_BUILT_AREA`.
+  - Flag suspicious `built_area_sqm` jumps relative to dwelling type or implausible $\text{NIS/m}^2$ lot values (e.g., undivided `0.50 + 0.50` duplex plot vs. half-plot).
   - Verify `year_built` against historical repeat-sales area jumps (e.g., original build year retained after a tear-down/major extension).
-  - **Flag `YEAR_BUILT_REGRESSION`:** Whenever a later transaction on the same parcel reports an *older* `year_built` than an earlier transaction (`t2.year_built < t1.year_built`, regardless of whether built area changed), tag it `YEAR_BUILT_REGRESSION` (typically a reset to original construction year or registry override during expansion/re-filing). Exclude flagged records from unadjusted age/renovation comparisons, M4 repeat-sales CAGR, and M5 depreciation until manually verified.
+  - **Verify `YEAR_BUILT_REGRESSION` flags** from Phase 4 step 7 against geometry and area history (typically a reset to original construction year or registry override during expansion/re-filing). Exclude flagged records from unadjusted age/renovation comparisons, M4 repeat-sales CAGR, and M5 depreciation until manually verified.
 
-**Part B — Proxy-Gush Time-Trend Protocol (Triggered when local recent $n < 6\text{--}10$ or when user supplies proxy gushim):**
+**Part B — Proxy-Gush Time-Trend Protocol (Mandatory when density is Sparse, recommended when Moderate, optional when Dense or when the user supplies proxy gushim):**
 - Ask for (or ingest) exports from 2–4 nearby/comparable gushim (strictly matching property category — do **not** mix high-rise condo gushim with detached village homes).
 - Run Phase 4 cleaning independently on each proxy gush, tagging `source_role = "trend_proxy"` and `cluster_id = gush`.
-- **STRICT SEPARATION RULE:** Proxy-gush records may **NEVER** enter the subject's absolute price comps (M1/M2/M5) unless the user explicitly approves them as micro-market peers. Use them **solely** to estimate the time slope ($r_{\text{time}}$):
-  1. **Preferred — Pooled Log Repeat-Sales (Bailey-Muth-Nourse / BMN) or Time-Dummy Hedonic:** Fit semi-annual or annual log-price time fixed effects across all same-size pairs / deals with gush fixed effects ($\alpha_g$) controlling for town-level price differences:
-     $$\ln(P_{i,t}) = \alpha_{g(i)} + \beta_1 \ln(\text{area}_i) + \beta_2 \text{age}_{i,t} + \sum_{k} \gamma_k D_{t,k} + \varepsilon_{i,t}$$
-     Extract the percentage change from each comp's sale period to the latest period: $r_{\text{time}}(t \rightarrow T) = \exp(\gamma_T - \gamma_t) - 1$.
-  2. **Compare** the local proxy slope against the **CBS district index** slope. If they diverge significantly, report both side-by-side and add a **Time-Trend Mode** toggle (`Local Proxy Curve` vs. `CBS District` vs. `CBS National` vs. `Zero Cooling`) to the dashboard!
+- **Dwelling-nature filter:** before fitting, keep only proxy deals whose `מהות` matches the subject's dwelling nature (e.g., houses only for a house subject; drop apartments, garden/roof units, and farm estates). A mixed-nature curve tracks the deal mix, not the segment's prices.
+- When a gush is shared by two settlements, cluster by `gush × settlement label` (one fixed effect each, so one town's price level does not bend the other's trend), and confirm a suspected mislabel against the user's GovMap screenshot before reassigning a row.
+- **STRICT SEPARATION RULE:** Proxy-gush records may **NEVER** enter the subject's absolute price comps (M1/M2/M5) unless the user explicitly approves them as micro-market peers **and** a settlement-level price-level check (settlement fixed effect vs. the subject settlement) shows no material level gap. Otherwise use them **solely** to estimate the time slope ($r_{\text{time}}$):
+  1. **Curve — Time-Dummy Hedonic:** Fit log-price time fixed effects on **semi-annual** periods across all deals, with cluster fixed effects ($\alpha_c$, one per `gush × settlement label` cluster above) controlling for town-level price differences:
+     $$\ln(P_{i,t}) = \alpha_{c(i)} + \beta_1 \ln(\text{area}_i) + \beta_2 \text{age}_{i,t} + \sum_{k} \gamma_k D_{t,k} + \varepsilon_{i,t}$$
+     - **Periods:** merge thin early periods (e.g., the first year into one annual period); never merge the latest period, which defines $T$.
+     - **Robust trim:** drop deals with $|\text{residual}| > 3.5 \times 1.4826 \times \text{MAD}$, refit (two passes), and log the trimmed count in the forensic findings.
+     - **Endpoint smoothing:** replace each $\gamma_k$ by its precision-weighted (inverse-variance, $\text{SE}^{-2}$) mean over a centred 3-period window (2 at the ends), so $\gamma_T$ blends the last 2 periods and a final period with few deals cannot drive $r_{\text{time}}$ alone; propagate SEs through the same weights.
+     - **Time factor:** Extract the percentage change from each comp's sale period to the latest period on the smoothed curve: $r_{\text{time}}(t \rightarrow T) = \exp(\gamma_T - \gamma_t) - 1$, reported with its SE. Formulas: `references/adapters_and_schema.md` §4.
+     - **Diagnostic — Pooled Log Repeat-Sales (Bailey-Muth-Nourse / BMN)** on same-size pairs: cross-check the curve's shape; report it, do not weight it.
+  2. **Compare** the local proxy slope against the **CBS district index** slope: always report both (and CBS National) side by side per period. If they diverge significantly, add a **Time-Trend Mode** toggle (`Local Proxy Curve` vs. `CBS District` vs. `CBS National` vs. `Base` vs. `No Cooling`; see Phase 6 Macro Modes) to the dashboard!
+  3. **Cluster fixed-effect table:** report each cluster's $\alpha_c$ (SE, n) relative to the subject settlement, whose clean deals enter the fit as their own cluster and stay primary. This table is the evidence for the Strict Separation Rule's price-level check; without it a neighbour stays trend-only.
 
 ### Phase 6 — Adaptive Multi-Method Valuation & Uncertainty Quantification
 Activate **only** methods supported by verified data. Re-normalize weights of active methods so $\sum w_i = 100\%$.
@@ -181,8 +204,9 @@ Activate **only** methods supported by verified data. Re-normalize weights of ac
 #### Exact Rules for Key Adjustments
 - **Exact period-to-latest time adjustment (M1 & M2):** Compute $r_{\text{time},j}(t_j \rightarrow t_T) = \frac{\text{Index}(t_T)}{\text{Index}(t_j)} - 1$ directly from the matching CBS **district** monthly/bi-monthly series (or the Proxy-Gush curve when active). **Never** apply a flat haircut across heterogeneous months in the same calendar year (e.g., an early-year sale vs. a late-year peak). If only summary/annual district figures are available in a draft run, label interpolated factors explicitly as `Provisional (Interpolated)` and replace with exact series CSV values before finalizing.
 - **M4 Long-Span Qualification & Cooling Rules:** A repeat-sales pair qualifies as an M4 anchor **only** if it shares `(gush, parcel, sub_parcel)` and matching `part_sold` tier, satisfies $|\Delta \text{area}| \le \max(25\text{ sqm}, 15\%)$, carries no `YEAR_BUILT_REGRESSION` flag, spans at least **5.0 years** ($t_2 - t_1 \ge 5.0$), and has its end sale $t_2$ within **24 months** of `valuation_date`. Time-cool each pair's end price from $t_2$ to $t_T$ ($P_2^{\text{cooled}} = P_2 \cdot [1 + r_{\text{time}}(t_2 \rightarrow t_T)]$) and compute $\text{CAGR}_{\text{cooled}} = (P_2^{\text{cooled}} / P_1)^{1/(t_T - t_1)} - 1$. If fewer than **2** pairs qualify, **deactivate M4 (`0%`)**, re-normalize remaining active weights, and show any single surviving pair strictly as a non-weighted sensitivity reference.
-- **Renovation residual ($\Delta R$):** Compute strictly as a **depreciated remaining value** — *not* raw contractor invoice cost. If the renovation occurred $a_R$ years ago, apply physical/functional decay (e.g., expose as an explicit live slider in the dashboard from $0$ to full upper estimate). Maintain proportional transparency across methods (and lower weight in M4 to avoid double-counting normal upkeep embedded in repeat-sales CAGR).
-- **Zero-Cooling & District-Cooling Macro Modes:** Always compute at least three macro presets when market movement is debated: `No Cooling (0%)`, `Base (National / Proxy Blend)`, and `District / Full Proxy Curve`.
+- **Renovation residual ($\Delta R$):** Compute strictly as a **depreciated remaining value** — *not* raw contractor invoice cost. If the renovation occurred $a_R$ years ago, apply physical/functional decay (e.g., expose as an explicit live slider in the dashboard from zero to full upper estimate). Maintain proportional transparency across methods via `renovation_model.method_pass_through` (share of $\Delta R$ each method adds): **1.0** for M1 and M5; **1.0** for M2/M3 and **0.5** for M4 when the renovation came after the subject's prior sale $t_0$ (it is not in $P_0$), else **0.0** for M2/M3/M4 (all three are anchored on $P_0$, which already prices it; lower weight in M4 to avoid double-counting normal upkeep embedded in repeat-sales CAGR); **1.0** for M6/M7 unless the model already captures renovation.
+- **M5 depreciation inputs:** Useful life $L$ and floor $f_{\text{min}}$ are `Expert Heuristic` starting points (schema `residual_params` defaults), never baked-in constants: expose both as live dashboard sliders, because the depreciated building value moves directly with them.
+- **Macro Modes:** Five time-trend modes: `No Cooling` (0%), `Base`, `CBS National`, `CBS District`, and `Local Proxy Curve` (only when Phase 5B ran); bundle ids `none|base|national|district|proxy`, default `base` when a proxy curve exists, else `district` (without a proxy `Base` is national, which M1–M3 use only as a sensitivity). `Base` is CBS National when no proxy curve exists, otherwise the ½ national + ½ proxy log-blend $(1 + r_{\text{base}}) = \sqrt{(1 + r_{\text{nat}})(1 + r_{\text{proxy}})}$: a few-gush proxy curve drifts with its deal mix, while the apartment-dominated national index under-reacts to the local segment, so the blend hedges both. When market movement is debated, always compute at least three presets: `No Cooling`, `Base`, and `CBS District` (or `Local Proxy Curve` when it exists).
 - **Law of Total Variance (Mandatory Uncertainty Model):**
   Because methods share underlying market records, **never** report naive independent standard error ($\sqrt{\sum w_i^2 \sigma_i^2}$) as the confidence interval. Compute:
   $$\mu = \sum_i w_i \mu_i, \qquad \sigma^2_{\text{within}} = \sum_i w_i \sigma_i^2, \qquad \sigma^2_{\text{between}} = \sum_i w_i (\mu_i - \mu)^2$$
@@ -200,10 +224,10 @@ Activate **only** methods supported by verified data. Re-normalize weights of ac
    - Compute **Adjusted Fair Value** = $\mu - \text{CapEx}$.
    - If an asking price is provided, compute: Ask vs. $\mu$ (`NIS`, `%`, $z$-score, normal percentile), Ask vs. $\mu - \text{CapEx}$, and **All-In Ask** = $\text{Ask} + \text{CapEx}$ (explicitly noting exclusions: purchase tax `מס רכישה`, lawyer, brokerage, mortgage appraisal/fees, permit legalization).
 2. **Offer Discipline Bands** (canonical percentage formula anchored strictly on $\text{netMu} = \mu - \text{CapEx}$ — never on the upper CI bound, and **never** using hardcoded fixed-NIS offsets across different price tiers):
-   - Round endpoints cleanly based on property price tier (nearest `50,000 ₪` for $\ge 3\text{M ₪}$, nearest `25,000 ₪` for `1.5M–3M ₪`, or `10,000 ₪` below `1.5M ₪`).
+   - Round each endpoint to the nearest step (halves round up), with the step chosen once from the $\text{netMu}$ price tier (`50,000 ₪` for $\ge 3\text{M ₪}$, `25,000 ₪` for `1.5M–3M ₪`, or `10,000 ₪` below `1.5M ₪`).
    - **Opening Bid Range:** Standard risk: **`netMu × [0.92, 0.96]`** (`4%–8%` below `netMu`). Elevated risk (unpermitted work, `broker_verbal` renovation/permit claims, sparse local sample, or active district cooling): widen to **`netMu × [0.89, 0.95]`** (`5%–11%` below `netMu`).
    - **Disciplined Fair-Close Zone:** **`netMu × [0.98, 1.02]`** (`±2%` around `netMu`, conditional on resolving title/permit issues and documenting any `broker_verbal` claims).
-   - **Rational Walk-Away Ceiling:** **`min(netMu × 1.05, rebuild_ceiling_low)`** when an economic replacement ceiling is active (otherwise **`netMu × 1.05`**, i.e., `+5%` above `netMu`).
+   - **Rational Walk-Away Ceiling:** **`min(netMu × 1.05, rebuild_ceiling_low)`** when an economic replacement ceiling is active (otherwise **`netMu × 1.05`**, i.e., `+5%` above `netMu`). If the rounded walk-away would exceed an active `rebuild_ceiling_low`, round it **down** to the step instead, so it never exceeds `rebuild_ceiling_low` (this always applies when the ceiling binds and is off the step grid).
    - **Provenance sensitivity rule:** When renovation credits rely solely on `broker_verbal` claims without invoices/permits, report the unverified downside case (e.g., `-25%` haircut or `R = 0`) and condition closing on inspection/documentation. Never discount legal/permit risk based on verbal broker assurances—protect via `AS-IS` exclusion and escrow holdback.
    - *(If user role is **Seller**, invert framing symmetrically to Listing Anchor `netMu × [1.04, 1.08]`, Realistic Closing Band `netMu × [0.98, 1.02]`, and Minimum Floor `netMu × 0.95`.)*
 3. **Contextual Due-Diligence Checklist** (dynamically tailored to property type & discovered flags):
@@ -211,7 +235,7 @@ Activate **only** methods supported by verified data. Re-normalize weights of ac
    - Conditional flags: **Unpermitted alterations / facade changes** (warn against verbal broker promises; recommend `AS-IS` exclusion, escrow holdback, deadline, and lender-appraisal impact check!), **shared parcel / `מושע` agreements** (`הסכם שיתוף`), **condo bylaws & building reserve** (`תקנון בית משותף`), **corner/arterial noise & open-field zoning (`תב"ע`)**, **urban renewal status**.
 
 ### Phase 8 — Deliverable Generation (Summary + Interactive HTML Dashboard)
-1. **Generate the single-file interactive HTML dashboard** following every requirement and QA assertion in `references/dashboard_blueprint.md` (saved as `<slug>_dashboard.html` — all CSS/JS inline in one file).
+1. **Generate the single-file interactive HTML dashboard** following every requirement and QA assertion in `references/dashboard_blueprint.md` (saved as `<slug>_dashboard.html` — all CSS/JS inline in one file; CDN libraries (fonts, Tailwind, Chart.js) are optional enhancements, so every number and table must still render offline). Show the Guardrail 5 disclaimer in the dashboard header or footer, and run its QA checklist headlessly when Node is available (blueprint §4–5).
 2. **Provide a concise executive response** referencing the dashboard, highlighting:
    - Headline weighted estimate, uncertainty bands, adjusted value after CapEx, and comparison to asking price (if supplied).
    - Key forensic findings (cap splits, settlement mislabels, data-entry errors, proxy time-slope results).
@@ -224,7 +248,8 @@ Activate **only** methods supported by verified data. Re-normalize weights of ac
 
 - **No asking price provided:** Hide/neutralize asking-price KPI card & Forest Plot markers; anchor bid strategy purely on $\mu - \text{CapEx}$.
 - **No prior sale found for subject:** Automatically deactivate M2, M3, and M4; re-normalize weights across M1, M5 (if Category A/B), M6 (if dense), and/or M7 (if rental data exists). Inform the user explicitly.
-- **No renovations reported:** Set `reno_default = 0` (slider stays available for What-If exploration).
-- **Zero local recent deals ($n = 0$):** Require user to provide adjacent peer gushim before outputting any market price; never fabricate comps.
+- **No renovations reported:** Set `renovation_model.default_value = 0` (slider stays available for What-If exploration).
+- **Zero local recent deals ($n = 0$):** Require user to provide adjacent peer gushim before outputting any market price; use them for absolute price only after user approval and the price-level check of the Phase 5B Strict Separation Rule (otherwise trend-only); never fabricate comps.
+- **One local recent deal ($n = 1$):** M1 needs $\ge 2$ deals, so deactivate M1, show the deal as a non-weighted reference, and emit the Low-Sample Confidence Warning.
 - **High collinearity in dataset:** Disable M6 (OLS), explain the correlation quantitatively, and keep M1 + M2/M3/M4/M5.
 - **Multiple property units in one filing (`חלקה` split into apartments):** Treat by `sub_parcel` and verify condo registry area vs. Tax Authority reported sqm.

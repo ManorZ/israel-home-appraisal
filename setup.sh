@@ -18,7 +18,7 @@ DEST="$SKILLS_DIR/$SKILL_NAME"
 
 # Only these files are part of the skill. Everything else in the repo
 # (README, examples/, .git, ...) is deliberately NOT installed.
-SKILL_FILES=(SKILL.md references)
+SKILL_FILES=(SKILL.md references scripts)
 
 MODE="link"
 FORCE=0

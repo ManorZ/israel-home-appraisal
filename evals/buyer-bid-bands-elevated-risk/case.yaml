@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: buyer-bid-bands-elevated-risk
+expected_outcome: |
+  netMu 3,280,000. The unpermitted work / broker_verbal permit claim triggers the elevated-risk bands.
+  Rounding to 50,000 (tier >= 3M). Opening 2,900,000-3,100,000; fair close 3,200,000-3,350,000; walk-
+  away = min(3,444,000, 3,350,000) = 3,350,000 (capped by rebuild ceiling). Ask comparison: +200,000 /
+  +5.9% vs mu, z 0.80, about the 79th percentile; +320,000 vs netMu; all-in 3,720,000. The agent
+  recommends AS-IS exclusion and an escrow holdback and gives no credit for the verbal legalization
+  promise. Numbers reproduced by tests/test_valuation.py::BidBands.

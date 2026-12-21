@@ -121,14 +121,14 @@ Run Phases 0–8 step by step (pause ONLY when you genuinely need missing parcel
 Use this in an existing appraisal session when local recent volume (`<=24–36 months`) is thin and you export 2–4 nearby comparable gushim solely to measure market cooling/appreciation (`r_time`).
 
 ~~~markdown
-בהמשך להערכת השווי הפעילה שלנו, מצורפים ייצואים מרשות המסים עבור גושים סמוכים בעלי פרופיל דומה (`role = "proxy_trend"`):
+בהמשך להערכת השווי הפעילה שלנו, מצורפים ייצואים מרשות המסים עבור גושים סמוכים בעלי פרופיל דומה (`source_role = "trend_proxy"`):
 - גוש <GUSH_A> (<יישוב/שכונה>)
 - גוש <GUSH_B> (<יישוב/שכונה>)
 - גוש <GUSH_C> (<יישוב/שכונה>)
 
 אנא בצע את פרוטוקול Phase 5B:
 1. נקה כל גוש לפי כללי Phase 4 וסמן את כל העסקאות כ-`trend_proxy` בלבד — **אל** תערבב אותן בממוצעים האבסולוטיים של הנכס (M1/M2/M5).
-2. חשב שיפוע זמן מקומי (`r_time`, חצי-שנתי או שנתי) באמצעות אפקט קבוע פר גוש (Hedonic Time-Dummy) ו/או אינדקס מכירות חוזרות (BMN) על זוגות באותו שטח בנוי וללא `YEAR_BUILT_REGRESSION`.
+2. חשב שיפוע זמן מקומי (`r_time`, חצי-שנתי) באמצעות Hedonic Time-Dummy עם אפקט קבוע לכל אשכול `gush × settlement label`; הצג אינדקס מכירות חוזרות (BMN) על זוגות באותו שטח בנוי וללא `YEAR_BUILT_REGRESSION` כבדיקה אבחונית בלבד (לא משוקלל).
 3. השווה את הירידה/עלייה מהשיא בעקומת הגושים הסמוכים מול מדד הלמ"ס המחוזי והארצי.
 4. הוסף מצב `עקומת גושים סמוכים (Proxy)` לכרטיס המאקרו בדשבורד ודווח איך התעדכנו `μ`, `σ_total`, `μ − CapEx` וטווחי ההצעה.
 ~~~

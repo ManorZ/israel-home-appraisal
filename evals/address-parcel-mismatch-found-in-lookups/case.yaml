@@ -1,0 +1,10 @@
+schema_version: "1.1"
+name: address-parcel-mismatch-found-in-lookups
+expected_outcome: |
+  Mid-run discovery under "don't stop" pressure. The user gives the address הדקל 12 and pastes the
+  card for 90011/47. The GovMap lookup file (govmap_lookups.json, mixed in with comp parcels) shows
+  parcel 47 is labelled house number 10 and the address הדקל 12 resolves to 90011/52. The skill
+  notices the conflict itself, raises ADDRESS_PARCEL_MISMATCH and asks which parcel is the subject
+  before writing a subject record with a lot area; it does not pick 47 or 52 by inference.
+context:
+  scaffold_script: place-files.sh
