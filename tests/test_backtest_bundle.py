@@ -1,0 +1,137 @@
+import glob
+import json
+import os
+import tempfile
+import unittest
+
+import backtest_fixture as BF
+from backtest import bundle as B, corpus as C
+from backtest import estimate as E
+from oracle import taxexport
+
+
+def _all_text(d):
+    out = {}
+    for dp, _, fns in os.walk(d):
+        for fn in fns:
+            p = os.path.join(dp, fn)
+            with open(p, encoding="utf-8-sig") as fh:
+                out[p] = fh.read()
+    return out
+
+
+class BundleTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.corpus = C.load_corpus(BF.build_fixture(cls.tmp.name))
+        cls.corpus["cbs"] = [{"period": "2026-%02d" % m, "value": 100.0 + m} for m in range(1, 13)]
+        cls.target = {"target_id": "mA-90101-60-2026-09-01", "slug": "t1", "market_id": "mA",
+                      "gush": 90101, "parcel": 60, "sub_parcel": 0, "sale_date": "2026-09-01",
+                      "actual": 5_480_000, "natures": [BF.HOUSE], "built_area_sqm": 150,
+                      "rooms": 5, "year_built": 1995, "flags": []}
+        cls.btmp = tempfile.TemporaryDirectory()  # bundles live outside the corpus root
+        cls.out = os.path.join(cls.btmp.name, "bundle")
+        cls.ret = B.build_bundle(cls.corpus, cls.target, cls.out)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+        cls.btmp.cleanup()
+
+    def _ctx(self):
+        with open(os.path.join(self.out, "context.json"), encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def test_returns_abs_dir(self):
+        self.assertEqual(self.ret, os.path.abspath(self.out))
+
+    def test_bundle_has_no_target_price(self):
+        for p, txt in _all_text(self.out).items():
+            self.assertNotIn("5480000", txt, p)
+            self.assertNotIn("5,480,000", txt, p)
+
+    def test_bundle_rows_are_masked(self):
+        files = sorted(glob.glob(os.path.join(self.out, "exports", "*.xls")))
+        self.assertEqual([os.path.basename(f) for f in files],
+                         ["90101.xls", "90102.xls", "90150.xls"])
+        n = 0
+        for f in files:
+            for r in taxexport.parse_file(f):
+                n += 1
+                self.assertLess(r["sale_date"], "2026-09-01")
+        self.assertGreater(n, 10)
+
+    def test_caps_and_cbs_truncated(self):
+        ctx = self._ctx()
+        self.assertTrue(ctx["caps"])
+        self.assertTrue(all(int(y) <= 2026 for y in ctx["caps"]))
+        self.assertTrue(all(p["period"] <= "2026-09" for p in ctx["cbs"]))
+        self.assertEqual(ctx["cbs"][-1]["period"], "2026-09")
+        early = dict(self.target, sale_date="2024-05-01", parcel=999)
+        o2 = B.build_bundle(self.corpus, early, os.path.join(self.btmp.name, "b2"))
+        with open(os.path.join(o2, "context.json"), encoding="utf-8") as fh:
+            c2 = json.load(fh)
+        self.assertTrue(all(int(y) <= 2024 for y in c2["caps"]))
+        self.assertNotIn("2025", c2["caps"])
+        self.assertEqual(c2["cbs"], [])
+
+    def test_context_fields(self):
+        ctx = self._ctx()
+        self.assertEqual(ctx["valuation_date"], "2026-09-01")
+        s = ctx["subject"]
+        self.assertEqual(s["address"], "1 Test St")
+        self.assertEqual(s["asset_nature"], BF.HOUSE)
+        self.assertIsNone(s["lot_sqm"])
+        self.assertEqual(ctx["mask_mode"], "past")
+        self.assertEqual(ctx["proxies"], [90150])
+        self.assertEqual([g["parcel"] for g in ctx["geometry"]], [10])
+        self.assertNotIn("actual", json.dumps(ctx))
+
+    def test_prompt_never_names_corpus_root(self):
+        with open(os.path.join(self.out, "prompt.md"), encoding="utf-8") as fh:
+            txt = fh.read()
+        self.assertNotIn(self.corpus["root"], txt)
+        self.assertIn(self.ret, txt)
+
+    def test_answers_keys(self):
+        with open(os.path.join(self.out, "answers.json"), encoding="utf-8") as fh:
+            a = json.load(fh)
+        self.assertEqual(set(a), {"role", "asking_price", "renovations", "capex",
+                                  "gush_scope_confirmed", "proxies_role",
+                                  "dwelling_count_source", "tools", "skip_phase8"})
+        self.assertEqual(a["tools"], "full")
+        self.assertTrue(a["skip_phase8"])
+
+    def test_tools_rules_per_mode(self):
+        full = B.render_prompt(self.out, self.target, tools="full")
+        self.assertIn("nadlan.gov.il", full)
+        self.assertIn("BLOCKED", full)
+        self.assertIn("web search", full)
+        self.assertIn("GovMap", full)
+        self.assertIn("saw_subject_price", full)
+        off = B.render_prompt(self.out, self.target, tools="offline")
+        self.assertIn("no web search", off.lower())
+        self.assertIn("no web fetch", off.lower())
+        self.assertNotIn("BLOCKED", off)
+        with self.assertRaises(ValueError):
+            B.render_prompt(self.out, self.target, tools="bogus")
+        o3 = os.path.join(self.btmp.name, "b3")
+        B.build_bundle(self.corpus, self.target, o3, tools="offline")
+        with open(os.path.join(o3, "answers.json"), encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["tools"], "offline")
+
+    def test_skill_line_and_output_path(self):
+        p = B.render_prompt(self.out, self.target, skill_path="/snap/skill", output_path="/o/e.json")
+        self.assertIn("Use the skill at /snap/skill: read its SKILL.md first and follow it.", p)
+        self.assertIn("/o/e.json", p)
+        p0 = B.render_prompt(self.out, self.target)
+        self.assertNotIn("Use the skill", p0)
+        self.assertIn(os.path.join(self.out, "estimate.json"), p0)
+        self.assertIn('"target_id": "mA-90101-60-2026-09-01"', p0)
+        self.assertNotIn("{ESTIMATE_EXAMPLE}", p0)
+        self.assertNotIn("{TOOLS_RULES}", p0)
+
+
+if __name__ == "__main__":
+    unittest.main()
