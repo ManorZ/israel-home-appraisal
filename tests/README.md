@@ -61,3 +61,10 @@ fixtures are tracked. The three eval input files must be byte-identical to
 `tests/fixtures/xls/`; `test_forensics.py` enforces this. To regenerate them,
 use `oracle.taxexport.render(rows, gush_from, gush_to)`, then copy the output to
 both locations.
+
+## Price backtest
+
+`test_backtest_*.py` cover the leave-future-out price backtest in `../backtest/` (corpus,
+masking, bundles, naive baseline, scoring and leak audit, CLI). They use a synthetic corpus from
+`backtest_fixture.py` (gush >= 90000) and never call the real `claude` binary or the network
+(`test_backtest_cli.py` uses a fake binary via `BACKTEST_CLAUDE_BIN`). Usage: `backtest/README.md`.
