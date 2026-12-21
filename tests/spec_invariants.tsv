@@ -67,20 +67,20 @@ p4_split_nature_scan	S	same `(gush, parcel, sale_date)` with differing `sub_parc
 p4_declared_guard	S	`count(rows) > 1` **and** (`max(row.declared_consideration) >= 0.98 * sum(row.sale_value)` **or** `sum(row.declared_consideration) > 1.05 * sum(row.sale_value)`)	Anti-double-count trigger 0.98/1.05
 p4_declared_guard_flag	S	flag `DECLARED_FULL_DEAL_DUPLICATED`	Flag name
 p4_declared_take_max	S	take the single deduplicated deal consideration (`max(row.declared_consideration)`)	Use max when triggered
-p4_assessment_override	S	Flag rows where reconciled `sale_value != declared_consideration`	Override flag
-p4_cap_tolerance	S	`|row_value - C_Y| <= 1,000` or `|row_value - 0.5 * C_Y| <= 1,000`	Cap-split tolerance 1,000 NIS at C and C/2
+p4_assessment_override	S	Flag `ASSESSMENT_OVERRIDE` where the reconciled `sale_value` and `declared_consideration` differ by more than 1 NIS (`|sale_value - declared_consideration| > 1`	Override flag named; 1 NIS tolerance (c2, #14)
+p4_cap_tolerance	S	`|sale_value - C_Y| <= 1,000` or `|sale_value - 0.5 * C_Y| <= 1,000`	Cap-split tolerance 1,000 NIS at C and C/2, schema field name (c2, #15)
 p4_part_sold_bounds	S	`sum(part_sold) < 0.99`	Lower part_sold bound
 p4_part_sold_upper	S	`sum(part_sold) > 1.01`	Upper part_sold bound
 p4_half_never_double	S	**Never** naively multiply a `0.50` sale by 2!	No x2 on halves
 p4_half_complete_unit	S	classify `0.50` as **one complete residential unit**	Half as complete unit when verified
 p4_tiny_fraction	S	`part_sold < 0.25`, unless verified condo unit	Tiny fraction exclusion
-p4_year_built_zero	S	Exclude `year_built == 0` or `built_area <= 5` sqm	Land/rights-only exclusion
+p4_year_built_zero	S	Exclude `year_built == 0` or `built_area_sqm <= 5` sqm	Land/rights-only exclusion (schema field name, c2 #15)
 p4_mad_outlier	S	price falls $>3$ MADs from cohort median	3 MAD outlier check (flag, verify)
 p4_log_exclusions	S	log every exclusion with reason	Exclusions logged
 p4_similar_area	S	**Similar Built Area** ($|\Delta \text{area}| \le \max(25\text{ sqm}, 15\%)$)	Similar-area rule
 p4_major_expansion	S	**Major Expansion** (excluded from pure time-trend CAGR!)	Expansion excluded from CAGR
 p4_audit_gate	S	Report a concise Data Audit Gate	Audit gate report
-p5a_lot_eq_built	S	`|built_area - reg_lot_sqm| <= 2`	Lot==built +-2 clerical error
+p5a_lot_eq_built	S	`|built_area_sqm - registered_lot_sqm| <= 2`	Lot==built +-2 clerical error (schema field names, c2 #15)
 p5a_lot_eq_built_exclude	S	Exclude those from net-land-per-sqm and built-area regressions!	Exclusion scope
 p5a_ybr_def	S	`t2.year_built < t1.year_built`, regardless of whether built area changed	YEAR_BUILT_REGRESSION condition
 p5a_ybr_flag	S	tag it `YEAR_BUILT_REGRESSION`	Flag name
@@ -162,7 +162,7 @@ p8_inline	S	all CSS/JS inline in one file	Single file
 p8_exec_top_dd	S	top 3–4 highest-impact due-diligence actions	Exec summary DD count
 edge_no_ask	S	**No asking price provided:** Hide/neutralize asking-price KPI card & Forest Plot markers; anchor bid strategy purely on $\mu - \text{CapEx}$.	Edge no ask
 edge_no_prior	S	**No prior sale found for subject:** Automatically deactivate M2, M3, and M4	Edge no prior sale
-edge_no_reno	S	Set `reno_default = 0`	Edge no reno
+edge_no_reno	S	Set `renovation_model.default_value = 0`	Edge no reno (schema field name, c2 #15)
 edge_zero_deals	S	never fabricate comps	Edge n=0
 edge_collinear	S	**High collinearity in dataset:** Disable M6 (OLS)	Edge collinear
 edge_multi_unit	S	Treat by `sub_parcel` and verify condo registry area vs. Tax Authority reported sqm.	Edge multi-unit
@@ -238,7 +238,7 @@ pc_declared_guard	A	if len(deal.rows) > 1 and (max_decl >= 0.98 * deal.sale_valu
 pc_assessment_override	A	if abs(deal.sale_value_sum - deal.declared_reconciled) > 1:	override tol 1 NIS
 pc_assessment_flag	A	deal.flags.add("ASSESSMENT_OVERRIDE")	flag
 pc_split_nature	A	flag_split_nature_same_parcel_date(grouped)	split nature
-pc_cap_detector	A	if any_row_near(deal.rows, cap, tol=1000) or any_row_near(deal.rows, 0.5 * cap, tol=1000):	cap detector
+pc_cap_detector	A	values = [r.sale_value for r in deal.rows] + [deal.sale_value_sum]	cap detector tests each row and the grouped sum (c2, #13)
 pc_cap_flag	A	deal.flags.add("EXEMPTION_CAP_SPLIT")	flag
 pc_dup_part_flag	A	deal.flags.add("DUPLICATED_PART_FLAG_VERIFY_SUM")	>1.01
 pc_incomplete_flag	A	deal.flags.add("INCOMPLETE_SHARE")	<0.99
@@ -340,3 +340,7 @@ sch_rule_seller	A	Realistic Closing Band reuses `close_*_pct` = `[0.98, 1.02]`, 
 sch_rule_round_tier	A	`round_step_nis` follows the price tier of the live `netMu`: `50000` if `netMu >= 3M ₪`, `25000` for `1.5M–3M ₪`, `10000` below `1.5M ₪`.	tiered rounding picked from netMu
 sch_row_source_role	A	"source_role": "primary|trend_proxy",	raw row proxy role field/value = SKILL.md
 db_bid_seller	D	For `meta.user_role === 'seller'`, show Listing Anchor, Realistic Closing Band and Minimum Floor instead	Bid KPI card seller framing
+p4_cap_rows_and_sum	S	test each row's `sale_value` **and** the deal's summed `sale_value`	Cap detector runs on every row and on the grouped sum (c2, #13)
+p4_half_tolerance	S	A deal counts as a `0.50` share when its grouped `part_sold` sum is within ±0.02 of 0.50 (`|part_sold_sum - 0.50| <= 0.02`)	Half-share detection tolerance (c2, #12)
+bid_rounding_endpoints	S	Round each endpoint to the nearest step (halves round up), with the step chosen once from the $\text{netMu}$ price tier	Bid rounding: nearest, per endpoint, tier from netMu (c2, #25)
+pc_cap_detector_test	A	if any(abs(v - cap) <= 1000 or abs(v - 0.5 * cap) <= 1000 for v in values):	cap detector tolerance at C and C/2 (c2, #13)

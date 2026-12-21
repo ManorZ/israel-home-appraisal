@@ -36,6 +36,7 @@ MIN_BUILT_AREA = 5             # built_area <= 5 excluded
 MAD_K = 3.0                    # > 3 MADs from cohort median
 AREA_ABS_SQM = 25.0            # max(25 sqm, 15%)
 AREA_PCT = 0.15
+HALF_TOL = 0.02               # |part_sold_sum - 0.50| <= 0.02 is a 0.50 share
 LOT_BUILT_TOL = 2              # |built - reg_lot| <= 2
 M4_MIN_SPAN_YRS = 5.0
 M4_MAX_STALE_MONTHS = 24
@@ -49,7 +50,7 @@ SELLER_ANCHOR = (1.04, 1.08)
 SELLER_CLOSE = (0.98, 1.02)
 SELLER_FLOOR = 0.95
 
-# Flag names. SKILL.md names the first two; the rest come from the
+# Flag names. SKILL.md names the first two and ASSESSMENT_OVERRIDE; the rest come from the
 # clean_tax_exports pseudocode in references/adapters_and_schema.md, or (marked *)
 # are oracle labels for behaviour SKILL.md describes without naming.
 F_DECLARED_DUP = "DECLARED_FULL_DEAL_DUPLICATED"
@@ -65,8 +66,8 @@ F_LOT_EQ_BUILT = "LOT_AREA_EQ_BUILT_AREA"         # *
 
 AMBIGUITY_CHOICES = {
     "dedupe_scope": "8-field key has no source_file, so identical rows inside ONE file are merged too (literal).",
-    "row_value": "cap detector tests each row's sale_value and the grouped sale_value sum.",
-    "override_tolerance": "sale_value != declared uses |diff| > 1 NIS (pseudocode tolerance).",
+    "row_value": "SETTLED (SKILL.md 4.4): cap detector tests each row's sale_value and the grouped sale_value sum.",
+    "override_tolerance": "SETTLED (SKILL.md 4.3): ASSESSMENT_OVERRIDE when |sale_value - declared| > 1 NIS.",
     "incomplete_share": "the spec is split. SKILL.md 4.4 flags sum(part_sold) < 0.99 and 4.5 marks a lone 0.50 "
                         "'incomplete / needs verification', and 4.6 lists no exclusion for it; the cleaning "
                         "pseudocode (adapters_and_schema.md step 6) excludes 'not deal.is_complete_unit and "
@@ -75,7 +76,8 @@ AMBIGUITY_CHOICES = {
                         "either (retained + flagged, or excluded with an incomplete-share reason), never doubled. "
                         "Literal step 6 also applies to a verified condo unit (it has no condo exemption).",
     "part_rounding": "part_sold sums are rounded to 4 dp before thresholds.",
-    "half_detection": "a deal is a 0.50 share when |sum(part_sold) - 0.50| <= 0.02 (pseudocode tolerance).",
+    "half_detection": "SETTLED (SKILL.md 4.5): a deal is a 0.50 share when |sum(part_sold) - 0.50| <= 0.02 "
+                      "(inclusive; the difference is rounded to 4 dp so 0.52 / 0.48 are not lost to float error).",
     "half_repeat": "(a) = another 0.50 deal on the same (gush, parcel); 'consistent single-unit pricing' has no numeric "
                    "tolerance in SKILL.md, so it is not machine-checked.",
     "group_attrs": "grouped year_built / built_area = max over rows.",
@@ -96,7 +98,8 @@ AMBIGUITY_CHOICES = {
     "tier": "part_sold tier = min(round(sum, 2), 1.0) (a >1.01 duplicated indicator is a whole unit).",
     "lot_eq_built": "flag only; deal stays valid but is excluded from land / built-area regressions.",
     "mad": "raw (unscaled) MAD; MAD == 0 -> nothing flagged.",
-    "rounding": "nearest multiple, half-up; tier chosen from netMu; walk-away rounded after the min() (as the "
+    "rounding": "SETTLED (SKILL.md Phase 7): each endpoint rounded to the nearest multiple, halves up, step tier "
+                "chosen once from netMu. Still open: walk-away is rounded after the min() (as the "
                 "reference engine does). Consequence: when rebuild_ceiling_low is not a multiple of the step, the "
                 "rounded walk-away can exceed the ceiling by up to step/2; buyer_bands reports this as "
                 "walk_away_above_ceiling and also gives walk_away_floor_to_ceiling (rounded down to stay <= the "
@@ -238,7 +241,8 @@ def group_deals(rows, caps):
 
 # ---- Phase 4.5 ---------------------------------------------------------------
 def is_half(ps):
-    return abs(ps - 0.50) <= 0.02
+    # SKILL.md 4.5: within ±0.02 of 0.50, inclusive (difference rounded so 0.52 / 0.48 are not lost to float error)
+    return round(abs(ps - 0.50), 4) <= HALF_TOL
 
 
 def classify_half_shares(deals, two_dwelling_parcels=()):

@@ -300,7 +300,8 @@ function clean_tax_exports(raw_rows, scopes, statutory_caps):
     # 4. Dynamic exemption-cap detector
     for deal in grouped:
         cap = statutory_caps[deal.sale_year]
-        if any_row_near(deal.rows, cap, tol=1000) or any_row_near(deal.rows, 0.5 * cap, tol=1000):
+        values = [r.sale_value for r in deal.rows] + [deal.sale_value_sum]   # each row AND the grouped sum
+        if any(abs(v - cap) <= 1000 or abs(v - 0.5 * cap) <= 1000 for v in values):
             deal.flags.add("EXEMPTION_CAP_SPLIT")
         if deal.part_sold_sum > 1.01:
             deal.flags.add("DUPLICATED_PART_FLAG_VERIFY_SUM")

@@ -117,6 +117,12 @@ class PartSold(unittest.TestCase):
         self.assertEqual(F.part_sold_flags(1.011), [F.F_DUP_PART])
         self.assertEqual(F.part_sold_flags(0.6 + 0.39), [], "0.6+0.39 must round to 0.99")
 
+    def test_half_detection_tolerance_inclusive(self):
+        # SKILL.md 4.5: a 0.50 share is |part_sold_sum - 0.50| <= 0.02, edges inclusive despite float error.
+        for ps, half in [(0.50, True), (0.52, True), (0.48, True), (0.25 + 0.27, True),
+                         (0.5201, False), (0.4799, False), (0.53, False), (1.0, False)]:
+            self.assertEqual(F.is_half(ps), half, ps)
+
     def test_s06(self):
         # SKILL.md 4.4 flags a 0.75 share; whether it is also excluded is split between
         # SKILL.md 4.6 (no such exclusion) and adapters_and_schema.md step 6 (< 0.98 excluded).

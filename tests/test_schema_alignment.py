@@ -121,5 +121,83 @@ class SchemaAlignsWithSkill(unittest.TestCase):
             self.assertNotIn("latest 3 bi-monthly index publications", text)
 
 
+def _section(text, start, end):
+    i = text.index(start)
+    return text[i:text.index(end, i)]
+
+
+def _skill_phase4():
+    return _section(read_skill_file(S), "### Phase 4", "### Phase 5")
+
+
+def _pseudocode():
+    return _section(read_skill_file(A), "function clean_tax_exports", "```")
+
+
+def _row(sv, dc=None, ps=1.0, rid="r"):
+    # SYNTHETIC row for the oracle (gush 90001, invented values).
+    return {"row_id": rid, "gush": 90001, "parcel": 1, "sub_parcel": 0, "sale_date": "2024-06-01",
+            "asset_nature": "x", "part_sold": ps, "sale_value": sv,
+            "declared_consideration": sv if dc is None else dc, "year_built": 2000, "built_area_sqm": 150}
+
+
+class Phase4WordingIsPrecise(unittest.TestCase):
+    """c2: SKILL.md Phase 4 / 7 state the exact rule the pseudocode and the oracle apply
+    (inconsistencies #12 half tolerance, #13 cap scope, #14 override flag, #15 field names, #25 rounding)."""
+    longMessage = False
+
+    def test_half_share_tolerance_is_stated_and_matches_pseudocode(self):
+        m = re.search(r"\|part_sold_sum - 0\.50\| <= ([0-9.]+)", _skill_phase4())
+        self.assertIsNotNone(m, "SKILL.md 4.5 must state the 0.50 detection tolerance (inconsistency #12)")
+        p = re.search(r"abs\(deal\.part_sold_sum - 0\.50\) <= ([0-9.]+)", _pseudocode())
+        self.assertEqual(m.group(1), p.group(1), "SKILL.md and pseudocode 0.50 tolerances differ")
+        tol = float(m.group(1))
+        self.assertTrue(F.is_half(0.50 + tol) and F.is_half(0.50 - tol))
+        self.assertFalse(F.is_half(0.50 + tol + 0.001) or F.is_half(0.50 - tol - 0.001))
+
+    def test_cap_detector_tests_each_row_and_grouped_sum(self):
+        self.assertIn("each row's `sale_value` **and** the deal's summed `sale_value`", _skill_phase4(),
+                      "SKILL.md 4.4 must say the cap detector tests rows AND the grouped sum (inconsistency #13)")
+        self.assertIn("deal.sale_value_sum]", _pseudocode(), "pseudocode cap detector must include the grouped sum")
+        self.assertNotIn("any_row_near(", _pseudocode(), "pseudocode still tests rows only")
+        # oracle: neither row is near C or C/2, only their sum is -> still flagged
+        C = 4_000_000
+        deals = F.group_deals([_row(1_500_000, rid="a"), _row(2_500_500, rid="b")], {2024: C})
+        self.assertIn(F.F_CAP, deals[0]["flags"])
+
+    def test_assessment_override_is_named_with_1_nis_tolerance(self):
+        p4 = _skill_phase4()
+        self.assertIn("`ASSESSMENT_OVERRIDE`", p4, "SKILL.md must name the override flag (inconsistency #14)")
+        self.assertIn("`|sale_value - declared_consideration| > 1`", p4)
+        self.assertNotIn("`sale_value != declared_consideration`", p4, "strict != contradicts the 1 NIS tolerance")
+        self.assertIn("abs(deal.sale_value_sum - deal.declared_reconciled) > 1:", _pseudocode())
+        caps = {2024: 9_000_000}
+        self.assertNotIn(F.F_OVERRIDE, F.group_deals([_row(3_000_000, 3_000_001)], caps)[0]["flags"])
+        self.assertIn(F.F_OVERRIDE, F.group_deals([_row(3_000_000, 3_000_002)], caps)[0]["flags"])
+
+    def test_skill_field_names_match_schema(self):
+        text = read_skill_file(S)
+        for old in ("row_value", "reg_lot_sqm", "reno_default", "lot_area"):
+            self.assertNotIn(old, text, "SKILL.md uses `%s`, not a schema field (inconsistency #15)" % old)
+        self.assertIsNone(re.search(r"`[^`]*\bbuilt_area\b(?!_sqm)", text),
+                          "SKILL.md uses `built_area`; the schema field is `built_area_sqm` (inconsistency #15)")
+        schema = read_skill_file(A)
+        self.assertIn("built_area_sqm", raw_tax_row())
+        self.assertIn('"registered_lot_sqm"', schema)
+        self.assertIn("default_value", bundle()["renovation_model"])
+        for name in ("built_area_sqm", "registered_lot_sqm", "renovation_model.default_value"):
+            self.assertIn(name, text, "SKILL.md should name the schema field %s" % name)
+
+    def test_bid_rounding_is_nearest_per_endpoint_with_tier_from_net_mu(self):
+        line = next(l for l in read_skill_file(S).splitlines() if "nearest `50,000 ₪`" in l)
+        self.assertIn("Round each endpoint to the nearest step", line, "rounding direction unstated (inconsistency #25)")
+        self.assertIn("step chosen once from the $\\text{netMu}$ price tier", line,
+                      "tier source unstated (inconsistency #25)")
+        # tier from netMu, not from the endpoint: 0.96 x 3.1M = 2,976,000 -> 50k step -> 3,000,000
+        self.assertEqual(F.buyer_bands(3_100_000)["opening"][1], 3_000_000)
+        # 1.08 x 2.9M = 3,132,000 -> 25k step (netMu < 3M) -> 3,125,000, not 3,150,000
+        self.assertEqual(F.seller_bands(2_900_000)["listing_anchor"][1], 3_125_000)
+
+
 if __name__ == "__main__":
     unittest.main()
