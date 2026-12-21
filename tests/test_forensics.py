@@ -5,6 +5,7 @@ through oracle.forensics.run_phase4 and compared to exact expected outcomes,
 including boundary near-misses. The oracle encodes SKILL.md rules literally;
 see oracle.forensics.AMBIGUITY_CHOICES for readings the spec leaves open.
 """
+import math
 import os
 import unittest
 
@@ -561,6 +562,81 @@ class InputAcquisitionC5Oracle(unittest.TestCase):
     def test_proxy_cluster_id(self):
         self.assertEqual(F.proxy_cluster_id(90003, "מושב שכן", shared_gushes={90003}), "90003:מושב שכן")
         self.assertEqual(F.proxy_cluster_id(90003, "מושב שכן"), "90003")
+
+
+class ProxyTrendC6Oracle(unittest.TestCase):
+    """c6: Phase 5B proxy curve details (references §4): nature filter, semi-annual periods with thin
+    early periods merged, 3.5-MAD trim, precision-weighted smoothing with exact SEs, level gap.
+    SYNTHETIC values only."""
+
+    HOUSES = ("בית בודד", "קוטג' דו משפחתי")
+
+    def test_nature_filter(self):
+        self.assertTrue(F.proxy_nature_ok(["בית בודד"], self.HOUSES))
+        self.assertFalse(F.proxy_nature_ok(["דירה בבית קומות"], self.HOUSES))
+        self.assertFalse(F.proxy_nature_ok(["בית בודד", "דירת גן"], self.HOUSES), "a mixed filing is not a house deal")
+        self.assertFalse(F.proxy_nature_ok([], self.HOUSES))
+
+    def test_semiannual_periods(self):
+        self.assertEqual(F.semiannual_period("2020-06-30"), "2020H1")
+        self.assertEqual(F.semiannual_period("2020-07-01"), "2020H2")
+
+    def test_thin_early_periods_merge_latest_never(self):
+        m = F.merge_early_periods({"2015H1": 4, "2015H2": 5, "2016H1": 30, "2016H2": 2}, min_n=8)
+        self.assertEqual(m["2015H1"], m["2015H2"])
+        self.assertEqual(m["2015H1"], "2015H1..2015H2")
+        self.assertEqual((m["2016H1"], m["2016H2"]), ("2016H1", "2016H2"), "interior / latest period untouched")
+        m = F.merge_early_periods({"2015H1": 9, "2015H2": 1, "2016H1": 1}, min_n=8)
+        self.assertEqual(m, {"2015H1": "2015H1", "2015H2": "2015H2", "2016H1": "2016H1"}, "first period not thin")
+        m = F.merge_early_periods({"2015H1": 1, "2015H2": 1}, min_n=8)
+        self.assertEqual(m["2015H2"], "2015H2", "the latest period (T) is never merged")
+
+    def test_robust_trim(self):
+        e = [0.0, 0.1, -0.1, 0.1, -0.1, 0.0, 1.0]
+        keep, n = F.robust_trim(e)
+        # MAD about the median 0.0 = 0.1 -> threshold 3.5 x 1.4826 x 0.1 = 0.519
+        self.assertEqual((keep, n), ([True] * 6 + [False], 1))
+        keep, n = F.robust_trim([0.0, 0.0, 0.0, 0.5])
+        self.assertEqual(n, 0, "MAD == 0 trims nothing")
+        self.assertFalse(F.robust_trim([0.0, 0.1, -0.1, 0.52])[0][3])
+        self.assertTrue(F.robust_trim([0.0, 0.1, -0.1, 0.51])[0][3])
+
+    def _cov(self, se):
+        return {p: {q: (se[p] ** 2 if p == q else 0.0) for q in se} for p in se}
+
+    def test_precision_smoothing_endpoint_blends_last_two(self):
+        P = ["2020H1", "2020H2", "2021H1", "2021H2"]
+        gamma = {"2020H1": 0.0, "2020H2": 0.04, "2021H1": 0.10, "2021H2": 0.30}
+        se = {"2020H1": 0.0, "2020H2": 0.02, "2021H1": 0.02, "2021H2": 0.06}   # thin last period
+        out = F.precision_smooth(P, gamma, self._cov(se))
+        wT = out["2021H2"]["weights"]
+        self.assertEqual(sorted(wT), ["2021H1", "2021H2"], "endpoint window = last 2 periods")
+        self.assertAlmostEqual(wT["2021H1"], 0.9)          # precisions 2500 vs 277.8
+        self.assertAlmostEqual(out["2021H2"]["gamma_s"], 0.9 * 0.10 + 0.1 * 0.30)
+        self.assertLess(out["2021H2"]["gamma_s"], 0.15, "a thin final period cannot drive the endpoint")
+        # interior window is centred; the base period borrows the largest other precision
+        self.assertEqual(sorted(out["2020H2"]["weights"]), ["2020H1", "2020H2", "2021H1"])
+        self.assertAlmostEqual(out["2020H1"]["weights"]["2020H1"], 0.5)
+        # r_time(t -> T) and SE through the contrast c = w_T - w_t
+        c = {"2021H1": 0.9, "2021H2": 0.1}
+        for q, x in out["2020H1"]["weights"].items():
+            c[q] = c.get(q, 0.0) - x
+        g = sum(x * gamma[q] for q, x in c.items())
+        self.assertAlmostEqual(out["2020H1"]["r"], math.exp(g) - 1)
+        self.assertAlmostEqual(out["2020H1"]["se"], math.sqrt(sum((x * se[q]) ** 2 for q, x in c.items())))
+        self.assertEqual((out["2021H2"]["r"], out["2021H2"]["se"]), (0.0, 0.0))
+
+    def test_precision_smoothing_uses_covariances(self):
+        P = ["a", "b", "c"]
+        cov = {"a": {"a": 0.0, "b": 0.0, "c": 0.0}, "b": {"a": 0.0, "b": 0.0004, "c": 0.0002},
+               "c": {"a": 0.0, "b": 0.0002, "c": 0.0004}}
+        out = F.precision_smooth(P, {"a": 0.0, "b": 0.1, "c": 0.2}, cov)
+        # T window {b, c} equal weights; t = a window {a, b} equal weights -> c = (-.5, 0, .5)
+        self.assertAlmostEqual(out["a"]["se"], math.sqrt(0.25 * 0.0004))
+
+    def test_cluster_level_gap(self):
+        self.assertAlmostEqual(F.cluster_level_gap(0.0, 0.0), 0.0)
+        self.assertAlmostEqual(F.cluster_level_gap(0.2, 0.1), math.exp(0.1) - 1)
 
 
 if __name__ == "__main__":

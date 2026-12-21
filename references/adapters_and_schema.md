@@ -352,3 +352,18 @@ function clean_tax_exports(raw_rows, scopes, statutory_caps):
 
     return valid, excluded, neighbor_audit
 ```
+
+---
+
+## 4. Proxy Time-Trend Method (SKILL.md Phase 5B)
+
+Inputs: Phase 4-clean proxy deals (`source_role = "trend_proxy"`) plus the subject settlement's clean deals as their own cluster (they stay primary), filtered to the subject's dwelling nature (`מהות`) before any fit. A grouped deal passes only when every one of its natures matches.
+
+1. **Periods.** `period(d)` = `YYYYH1` (months 1–6) or `YYYYH2`. Merge thin periods at the start of the window into one leading period (e.g., the first year as one annual period) until it holds enough deals; never merge the latest period, which is `T`. Thin interior periods are left to the smoothing in step 4.
+2. **Fit.** OLS of `ln P_i = α_c(i) + β1 ln(area_i) + β2 age_i + Σ_k γ_k D_k(i) + ε_i`: one dummy per period except the first (`γ_base = 0`), one fixed effect per cluster `c` (gush, or `gush × settlement label` for a shared gush) except a reference cluster. Keep the covariance `Σ = s² (XᵀX)⁻¹`, `s² = RSS / (n − k)`.
+3. **Robust trim.** With residuals `e` and `MAD = median(|e − median(e)|)`, drop deals with `|e_i| > 3.5 × 1.4826 × MAD` and refit; do this twice, then fit the kept deals. Log the trimmed count in `forensic_findings`.
+4. **Precision-weighted smoothing.** For period `k`, window `W_k` = {k−1, k, k+1} ∩ periods (2 periods at either end), `w_kq = (1/SE_q²) / Σ_{q∈W_k} (1/SE_q²)` and `γ̃_k = Σ_q w_kq γ_q`. The base period's SE is 0 by construction: give it the largest precision of the other periods. `γ̃_T` thus blends the last 2 periods, and an endpoint period with few deals (large SE) barely moves it.
+5. **Time factor and SE.** With the contrast `c = w_T − w_t` over the time effects: `r_time(t → T) = exp(cᵀγ) − 1` and `SE(ln(1 + r_time)) = sqrt(cᵀ Σ_γ c)`, where `Σ_γ` is the time-effect block of `Σ` (base row and column zero). Report the SE with each factor.
+6. **BMN diagnostic.** Consecutive sales of one `(gush, parcel, sub_parcel)` in different periods, same share, `Similar Built Area` (SKILL.md Phase 4) and no `YEAR_BUILT_REGRESSION`: least squares of `ln(P_b / P_a) = γ_{t_b} − γ_{t_a} + u`. Plot it next to the hedonic curve; it checks the shape and is not weighted.
+7. **Side by side.** Per period, in `proxy_trend.series`: `n`, `γ`, `SE`, `γ̃`, `r_time` ± SE, BMN `r`, and CBS District and CBS National `r = Index(T) / Index(t) − 1` over the same half-year index means.
+8. **Cluster fixed-effect table.** `α_c`, SE and `n` per cluster, with the price-level gap vs the subject settlement `exp(α_c − α_subject) − 1`. This is the evidence for the SKILL.md 5B price-level check: a neighbour becomes a price peer only after user approval **and** no material gap; otherwise it stays trend-only.

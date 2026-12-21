@@ -23,6 +23,8 @@
     "   - **Never** naively multiply a `0.50` sale by 2!",
     "- Ask for (or ingest) exports from 2–4 nearby/comparable gushim (strictly matching property category — do **not** mix high-rise condo gushim with detached village homes).",
     "- **STRICT SEPARATION RULE:** Proxy-gush records may **NEVER** enter the subject's absolute price comps (M1/M2/M5) unless the user explicitly approves them as micro-market peers **and** a settlement-level price-level check (settlement fixed effect vs. the subject settlement) shows no material level gap. Otherwise use them **solely** to estimate the time slope ($r_{\\text{time}}$):",
+    "     - **Periods:** merge thin early periods (e.g., the first year into one annual period); never merge the latest period, which defines $T$.",
+    "     - **Diagnostic — Pooled Log Repeat-Sales (Bailey-Muth-Nourse / BMN)** on same-size pairs: cross-check the curve's shape; report it, do not weight it.",
     "- **Exact period-to-latest time adjustment (M1 & M2):** Compute $r_{\\text{time},j}(t_j \\rightarrow t_T) = \\frac{\\text{Index}(t_T)}{\\text{Index}(t_j)} - 1$ directly from the matching CBS **district** monthly/bi-monthly series (or the Proxy-Gush curve when active). **Never** apply a flat haircut across heterogeneous months in the same calendar year (e.g., an early-year sale vs. a late-year peak). If only summary/annual district figures are available in a draft run, label interpolated factors explicitly as `Provisional (Interpolated)` and replace with exact series CSV values before finalizing.",
     "- **M5 depreciation inputs:** Useful life $L$ and floor $f_{\\text{min}}$ are `Expert Heuristic` starting points (schema `residual_params` defaults), never baked-in constants: expose both as live dashboard sliders, because the depreciated building value moves directly with them.",
     "  Because methods share underlying market records, **never** report naive independent standard error ($\\sqrt{\\sum w_i^2 \\sigma_i^2}$) as the confidence interval. Compute:",
@@ -101,7 +103,8 @@
    "expected": [
     "- **Critical rule:** Never filter by `settlement_label_raw` during extraction. Query strictly by `gush` number.",
     "- **Critical rule:** Store the **full period-by-period series** covering every comparable transaction date so M1/M2 compute exact `r_time(t_comp -> t_latest) = index(t_latest) / index(t_comp) - 1` (never flat per-year haircuts). Track national and district peaks separately.",
-    "    # 2. Geographic scope filter (NEVER rely on settlement_label_raw)"
+    "    # 2. Geographic scope filter (NEVER rely on settlement_label_raw)",
+    "1. **Periods.** `period(d)` = `YYYYH1` (months 1–6) or `YYYYH2`. Merge thin periods at the start of the window into one leading period (e.g., the first year as one annual period) until it holds enough deals; never merge the latest period, which is `T`. Thin interior periods are left to the smoothing in step 4."
    ]
   },
   {
@@ -363,12 +366,18 @@
     "**Part B — Proxy-Gush Time-Trend Protocol (Mandatory when density is Sparse, recommended when Moderate, optional when Dense or when the user supplies proxy gushim):**",
     "- Ask for (or ingest) exports from 2–4 nearby/comparable gushim (strictly matching property category — do **not** mix high-rise condo gushim with detached village homes).",
     "- Run Phase 4 cleaning independently on each proxy gush, tagging `source_role = \"trend_proxy\"` and `cluster_id = gush`.",
+    "- **Dwelling-nature filter:** before fitting, keep only proxy deals whose `מהות` matches the subject's dwelling nature (e.g., houses only for a house subject; drop apartments, garden/roof units, and farm estates). A mixed-nature curve tracks the deal mix, not the segment's prices.",
     "- When a gush is shared by two settlements, cluster by `gush × settlement label` (one fixed effect each, so one town's price level does not bend the other's trend), and confirm a suspected mislabel against the user's GovMap screenshot before reassigning a row.",
     "- **STRICT SEPARATION RULE:** Proxy-gush records may **NEVER** enter the subject's absolute price comps (M1/M2/M5) unless the user explicitly approves them as micro-market peers **and** a settlement-level price-level check (settlement fixed effect vs. the subject settlement) shows no material level gap. Otherwise use them **solely** to estimate the time slope ($r_{\\text{time}}$):",
-    "  1. **Preferred — Pooled Log Repeat-Sales (Bailey-Muth-Nourse / BMN) or Time-Dummy Hedonic:** Fit semi-annual or annual log-price time fixed effects across all same-size pairs / deals with gush fixed effects ($\\alpha_g$) controlling for town-level price differences:",
-    "     $$\\ln(P_{i,t}) = \\alpha_{g(i)} + \\beta_1 \\ln(\\text{area}_i) + \\beta_2 \\text{age}_{i,t} + \\sum_{k} \\gamma_k D_{t,k} + \\varepsilon_{i,t}$$",
-    "     Extract the percentage change from each comp's sale period to the latest period: $r_{\\text{time}}(t \\rightarrow T) = \\exp(\\gamma_T - \\gamma_t) - 1$.",
-    "  2. **Compare** the local proxy slope against the **CBS district index** slope. If they diverge significantly, report both side-by-side and add a **Time-Trend Mode** toggle (`Local Proxy Curve` vs. `CBS District` vs. `CBS National` vs. `Base` vs. `No Cooling`; see Phase 6 Macro Modes) to the dashboard!"
+    "  1. **Curve — Time-Dummy Hedonic:** Fit log-price time fixed effects on **semi-annual** periods across all deals, with cluster fixed effects ($\\alpha_c$, one per `gush × settlement label` cluster above) controlling for town-level price differences:",
+    "     $$\\ln(P_{i,t}) = \\alpha_{c(i)} + \\beta_1 \\ln(\\text{area}_i) + \\beta_2 \\text{age}_{i,t} + \\sum_{k} \\gamma_k D_{t,k} + \\varepsilon_{i,t}$$",
+    "     - **Periods:** merge thin early periods (e.g., the first year into one annual period); never merge the latest period, which defines $T$.",
+    "     - **Robust trim:** drop deals with $|\\text{residual}| > 3.5 \\times 1.4826 \\times \\text{MAD}$, refit (two passes), and log the trimmed count in the forensic findings.",
+    "     - **Endpoint smoothing:** replace each $\\gamma_k$ by its precision-weighted ($1/SE^2$) mean over a centred 3-period window (2 at the ends), so $\\gamma_T$ blends the last 2 periods and a final period with few deals cannot drive $r_{\\text{time}}$ alone; propagate SEs through the same weights.",
+    "     - **Time factor:** Extract the percentage change from each comp's sale period to the latest period on the smoothed curve: $r_{\\text{time}}(t \\rightarrow T) = \\exp(\\gamma_T - \\gamma_t) - 1$, reported with its SE. Formulas: `references/adapters_and_schema.md` §4.",
+    "     - **Diagnostic — Pooled Log Repeat-Sales (Bailey-Muth-Nourse / BMN)** on same-size pairs: cross-check the curve's shape; report it, do not weight it.",
+    "  2. **Compare** the local proxy slope against the **CBS district index** slope: always report both (and CBS National) side by side per period. If they diverge significantly, add a **Time-Trend Mode** toggle (`Local Proxy Curve` vs. `CBS District` vs. `CBS National` vs. `Base` vs. `No Cooling`; see Phase 6 Macro Modes) to the dashboard!",
+    "  3. **Cluster fixed-effect table:** report each cluster's $\\alpha_c$ (SE, n) relative to the subject settlement, whose clean deals enter the fit as their own cluster and stay primary. This table is the evidence for the Strict Separation Rule's price-level check; without it a neighbour stays trend-only."
    ]
   },
   {
@@ -521,7 +530,18 @@
     "    # flag \"LOT_AREA_EQ_BUILT_AREA\", list it in the excluded-deals audit, and",
     "    # drop it from every built-area-dependent use (M1 built-area adjustments, M5 net land per sqm, M6 hedonic OLS).",
     "    return valid, excluded, neighbor_audit",
-    "```"
+    "```",
+    "---",
+    "## 4. Proxy Time-Trend Method (SKILL.md Phase 5B)",
+    "Inputs: Phase 4-clean proxy deals (`source_role = \"trend_proxy\"`) plus the subject settlement's clean deals as their own cluster (they stay primary), filtered to the subject's dwelling nature (`מהות`) before any fit. A grouped deal passes only when every one of its natures matches.",
+    "1. **Periods.** `period(d)` = `YYYYH1` (months 1–6) or `YYYYH2`. Merge thin periods at the start of the window into one leading period (e.g., the first year as one annual period) until it holds enough deals; never merge the latest period, which is `T`. Thin interior periods are left to the smoothing in step 4.",
+    "2. **Fit.** OLS of `ln P_i = α_c(i) + β1 ln(area_i) + β2 age_i + Σ_k γ_k D_k(i) + ε_i`: one dummy per period except the first (`γ_base = 0`), one fixed effect per cluster `c` (gush, or `gush × settlement label` for a shared gush) except a reference cluster. Keep the covariance `Σ = s² (XᵀX)⁻¹`, `s² = RSS / (n − k)`.",
+    "3. **Robust trim.** With residuals `e` and `MAD = median(|e − median(e)|)`, drop deals with `|e_i| > 3.5 × 1.4826 × MAD` and refit; do this twice, then fit the kept deals. Log the trimmed count in `forensic_findings`.",
+    "4. **Precision-weighted smoothing.** For period `k`, window `W_k` = {k−1, k, k+1} ∩ periods (2 periods at either end), `w_kq = (1/SE_q²) / Σ_{q∈W_k} (1/SE_q²)` and `γ̃_k = Σ_q w_kq γ_q`. The base period's SE is 0 by construction: give it the largest precision of the other periods. `γ̃_T` thus blends the last 2 periods, and an endpoint period with few deals (large SE) barely moves it.",
+    "5. **Time factor and SE.** With the contrast `c = w_T − w_t` over the time effects: `r_time(t → T) = exp(cᵀγ) − 1` and `SE(ln(1 + r_time)) = sqrt(cᵀ Σ_γ c)`, where `Σ_γ` is the time-effect block of `Σ` (base row and column zero). Report the SE with each factor.",
+    "6. **BMN diagnostic.** Consecutive sales of one `(gush, parcel, sub_parcel)` in different periods, same share, `Similar Built Area` (SKILL.md Phase 4) and no `YEAR_BUILT_REGRESSION`: least squares of `ln(P_b / P_a) = γ_{t_b} − γ_{t_a} + u`. Plot it next to the hedonic curve; it checks the shape and is not weighted.",
+    "7. **Side by side.** Per period, in `proxy_trend.series`: `n`, `γ`, `SE`, `γ̃`, `r_time` ± SE, BMN `r`, and CBS District and CBS National `r = Index(T) / Index(t) − 1` over the same half-year index means.",
+    "8. **Cluster fixed-effect table.** `α_c`, SE and `n` per cluster, with the price-level gap vs the subject settlement `exp(α_c − α_subject) − 1`. This is the evidence for the SKILL.md 5B price-level check: a neighbour becomes a price peer only after user approval **and** no material gap; otherwise it stays trend-only."
    ]
   },
   {

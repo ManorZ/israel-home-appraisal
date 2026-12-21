@@ -397,5 +397,83 @@ class InputAcquisitionC5(unittest.TestCase):
                       "pseudocode flags ambiguous identical halves (c5f)")
 
 
+def _part_b():
+    return _file_section(S, "**Part B", "### Phase 6")
+
+
+class ProxyTrendMethodC6(unittest.TestCase):
+    """c6: Phase 5B proxy curve as the accepted run fitted it (generic): nature filter, semi-annual
+    hedonic with cluster FE, thin early periods merged, 3.5-MAD trim, precision-weighted endpoint
+    smoothing with SEs, BMN diagnostic, proxy vs CBS side by side, cluster FE table as the peer
+    level-check evidence. Short rule in SKILL.md, formulas in references §4, both = the oracle."""
+    longMessage = False
+
+    def ref(self):
+        text = read_skill_file(A)
+        self.assertIn("## 4. Proxy Time-Trend Method", text, "references §4 missing (c6)")
+        return text[text.index("## 4. Proxy Time-Trend Method"):]
+
+    def test_nature_filter_before_fit(self):
+        b = _part_b()
+        self.assertIn("**Dwelling-nature filter:** before fitting", b, "SKILL.md 5B nature filter (c6)")
+        self.assertIn("`מהות`", _line(S, "**Dwelling-nature filter:**"), "filter keys on the official term (c6)")
+        self.assertIn("dwelling nature (`מהות`) before any fit", self.ref(), "references §4 inputs (c6)")
+        self.assertFalse(F.proxy_nature_ok(["בית בודד", "דירה"], ["בית בודד"]))
+
+    def test_semiannual_hedonic_with_cluster_fe(self):
+        b = _part_b()
+        self.assertIn("**semi-annual** periods", b)
+        self.assertIn("\\alpha_{c(i)}", b, "cluster FE in the 5B equation (c6)")
+        self.assertNotIn("\\alpha_{g(i)}", b, "gush-only FE replaced by cluster FE (c6)")
+        self.assertIn("`gush × settlement label`", _line(S, "cluster fixed effects ($\\alpha_c$"))
+        self.assertEqual(F.semiannual_period("2024-07-01"), "2024H2")
+
+    def test_period_merge_rule(self):
+        line = _line(S, "merge thin early periods")
+        self.assertIn("never merge the latest period", line, "(c6)")
+        self.assertIn("never merge the latest period", self.ref(), "(c6)")
+        m = F.merge_early_periods({"p1": 1, "p2": 1}, min_n=5)
+        self.assertEqual(m["p2"], "p2")
+
+    def test_trim_threshold_matches_oracle(self):
+        k, sd = F.PROXY_TRIM_K, F.MAD_TO_SD
+        self.assertIn("%s \\times %s \\times \\text{MAD}" % (k, sd), _part_b(), "SKILL.md trim (c6)")
+        self.assertIn("`|e_i| > %s × %s × MAD`" % (k, sd), self.ref(), "references trim (c6)")
+        self.assertIn("log the trimmed count", _part_b(), "trim count logged (c6)")
+
+    def test_precision_weighted_smoothing(self):
+        line = _line(S, "precision-weighted ($1/SE^2$)")
+        for part in ("centred 3-period window (2 at the ends)", "propagate SEs"):
+            self.assertIn(part, line, "SKILL.md smoothing omits %r (c6)" % part)
+        self.assertIn("on the smoothed curve", _part_b())
+        ref = self.ref()
+        for part in ("`w_kq = (1/SE_q²) / Σ_{q∈W_k} (1/SE_q²)`", "`c = w_T − w_t`",
+                     "`SE(ln(1 + r_time)) = sqrt(cᵀ Σ_γ c)`", "largest precision of the other periods"):
+            self.assertIn(part, ref, "references §4 omits %r (c6)" % part)
+
+    def test_bmn_is_a_diagnostic(self):
+        line = _line(S, "Bailey-Muth-Nourse")
+        self.assertIn("do not weight it", line, "(c6)")
+        self.assertNotIn("Preferred", line, "BMN is no longer a preferred curve option (c6)")
+        self.assertIn("**Curve — Time-Dummy Hedonic:**", _part_b())
+
+    def test_proxy_vs_cbs_side_by_side(self):
+        line = _line(S, "**Compare** the local proxy slope")
+        self.assertIn("always report both", line, "(c6)")
+        self.assertIn("`proxy_trend.series`", self.ref(), "side-by-side table has a bundle home (c6)")
+
+    def test_cluster_fe_table_is_peer_evidence(self):
+        line = _line(S, "**Cluster fixed-effect table:**")
+        self.assertIn("Strict Separation Rule's price-level check", line, "ties to c3 peer rule (c6)")
+        self.assertIn("stay primary", line, "subject deals never become proxies (c6)")
+        self.assertIn("user approval **and** no material gap", self.ref(), "(c6)")
+        self.assertEqual(F.peer_price_role(True, F.cluster_level_gap(0.0, 0.0) != 0.0), "price_peer")
+        self.assertEqual(F.peer_price_role(False, False), "trend_only", "no approval -> trend-only")
+
+    def test_formulas_live_in_references(self):
+        self.assertIn("`references/adapters_and_schema.md` §4", _part_b())
+        self.assertNotIn("w_kq", read_skill_file(S), "weight formula belongs in references (c6)")
+
+
 if __name__ == "__main__":
     unittest.main()

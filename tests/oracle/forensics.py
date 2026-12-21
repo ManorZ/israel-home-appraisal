@@ -17,6 +17,8 @@ Section map (SKILL.md):
   Phase 4.7 repeat sales, YBR . area_tag, repeat_sales_pairs, year_built_regressions
   Phase 5A lot==built ......... lot_eq_built, BUILT_AREA_USES
   Section 3 / Phase 5B ........ density_tier, proxy_trend_requirement, low_sample_warning, peer_price_role
+  Phase 5B proxy curve (c6) ... proxy_nature_ok, semiannual_period, merge_early_periods, robust_trim,
+                                precision_smooth, cluster_level_gap
   Phase 6 M4 / weights / LoTV . m4_qualifies, m4_status, active_methods, renormalize, lotv, ci_bands
   Phase 7 CapEx / bids ........ round_step, round_nearest, buyer_bands, seller_bands, ask_comparison
 """
@@ -137,6 +139,13 @@ AMBIGUITY_CHOICES = {
     "proxy_cluster": "c5 (SKILL.md 5B): cluster id = gush, or 'gush:settlement label' for a gush shared by two "
                      "settlements; which gushim are shared (and any mislabel reassignment, confirmed on the "
                      "user's GovMap screenshot) is the caller's input.",
+    "proxy_curve": "c6 (SKILL.md 5B, references 4): a deal passes the nature filter only when every one of its "
+                   "natures is a subject dwelling nature; thin early periods are merged forward from the first "
+                   "into ONE leading group until it holds >= min_n deals (min_n is the caller's input, SKILL.md "
+                   "gives no number; the latest period is never merged, thin interior periods are left to the "
+                   "smoothing); trim |e| > 3.5 x 1.4826 x MAD(e about its median), MAD == 0 trims nothing; the "
+                   "base period (SE 0) gets the largest precision of the other periods (accepted run). The "
+                   "regression and BMN fits themselves are not modelled (no linear-algebra oracle).",
     "mad": "raw (unscaled) MAD; MAD == 0 -> nothing flagged.",
     "rounding": "SETTLED (SKILL.md Phase 7): each endpoint rounded to the nearest multiple, halves up, step tier "
                 "chosen once from netMu. Still open: walk-away is rounded after the min() (as the "
@@ -653,6 +662,81 @@ def cbs_provisional(series, n=3):
 def proxy_cluster_id(gush, settlement_label, shared_gushes=()):
     """SKILL.md 5B: gush fixed effect, split by settlement label for a gush shared by two settlements."""
     return "%s:%s" % (gush, settlement_label) if gush in set(shared_gushes) else str(gush)
+
+
+# ---- c6: proxy time-trend method (SKILL.md 5B, references §4) ----------------
+PROXY_TRIM_K = 3.5             # drop |e| > 3.5 x 1.4826 x MAD
+MAD_TO_SD = 1.4826
+
+
+def proxy_nature_ok(natures, subject_natures):
+    """Every nature of the grouped deal must be one of the subject's dwelling natures."""
+    return bool(natures) and set(natures) <= set(subject_natures)
+
+
+def semiannual_period(sale_date):
+    d = _d(sale_date)
+    return "%dH%d" % (d.year, 1 if d.month <= 6 else 2)
+
+
+def merge_early_periods(counts, min_n):
+    """Merge thin periods at the start of the window into one until it holds >= min_n deals;
+    the latest period (T) is never merged. Returns {period: label used in the fit}."""
+    ps = sorted(counts)
+    out = {p: p for p in ps}
+    group, total = [], 0
+    for p in ps[:-1]:
+        if group and total >= min_n:
+            break
+        group.append(p)
+        total += counts[p]
+    if len(group) > 1:
+        label = "%s..%s" % (group[0], group[-1])
+        for p in group:
+            out[p] = label
+    return out
+
+
+def robust_trim(residuals, k=PROXY_TRIM_K):
+    """Keep |e| <= k x 1.4826 x MAD(e) (MAD about the median); MAD == 0 keeps all.
+    Returns (keep mask, trimmed count)."""
+    med = median(residuals)
+    mad = median([abs(e - med) for e in residuals]) * MAD_TO_SD
+    keep = [True] * len(residuals) if not mad else [abs(e) <= k * mad for e in residuals]
+    return keep, keep.count(False)
+
+
+def precision_smooth(periods, gamma, cov):
+    """references §4 steps 4-5: centred 3-period (2 at the ends) precision-weighted smoothing of the
+    time effects, r_time(t -> T) on the smoothed curve with SE = sqrt(c' S c), c = w_T - w_t.
+    periods ordered (first = base, gamma 0, SE 0); cov[p][q] = covariance of the time effects."""
+    se = {p: math.sqrt(max(cov[p][p], 0.0)) for p in periods}
+    prec = {p: 1.0 / se[p] ** 2 for p in periods if se[p] > 0}
+    top = max(prec.values())
+    prec = {p: prec.get(p, top) for p in periods}   # base period: largest precision of the others
+    w = {}
+    for i, p in enumerate(periods):
+        win = periods[max(0, i - 1): i + 2]
+        tot = sum(prec[q] for q in win)
+        w[p] = {q: prec[q] / tot for q in win}
+    T = periods[-1]
+    out = {}
+    for p in periods:
+        c = defaultdict(float)
+        for q, x in w[T].items():
+            c[q] += x
+        for q, x in w[p].items():
+            c[q] -= x
+        g = sum(x * gamma[q] for q, x in c.items())
+        var = sum(c[a] * c[b] * cov[a][b] for a in c for b in c)
+        out[p] = {"gamma_s": sum(x * gamma[q] for q, x in w[p].items()), "weights": w[p],
+                  "r": math.exp(g) - 1, "se": math.sqrt(max(var, 0.0))}
+    return out
+
+
+def cluster_level_gap(alpha_c, alpha_subject):
+    """references §4 step 8: price-level gap of a cluster vs the subject settlement's cluster."""
+    return math.exp(alpha_c - alpha_subject) - 1
 
 
 def run_phase4(rows, *, scope, caps, valuation_date, expected_label, geometry=None,

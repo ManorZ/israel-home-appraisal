@@ -401,3 +401,26 @@ c5_A_cbs_chain_linked	A	"chain_linked": true	c5(c) chain-linked district periods
 c5_A_cbs_bimonthly	A	a value labeled month M covers months M and M+1	c5(c) bi-monthly convention in fetch_cbs_index
 c5_A_identical_halves	A	SHARED_LOT_050_AMBIGUOUS	c5(f) pseudocode flags ambiguous identical halves
 c5_cbs_table_api_default	S	CBS API (`api.cbs.gov.il`); web search fallback	c5(c) fetch_cbs_index default is the CBS API
+c6_nature_filter	S	**Dwelling-nature filter:** before fitting, keep only proxy deals whose `מהות` matches the subject's dwelling nature	c6 proxy rows filtered to the subject's dwelling nature before the fit
+c6_nature_filter_why	S	A mixed-nature curve tracks the deal mix, not the segment's prices.	c6 why the nature filter
+c6_hedonic_curve	S	**Curve — Time-Dummy Hedonic:** Fit log-price time fixed effects on **semi-annual** periods	c6 hedonic time-dummy is the curve, semi-annual periods
+c6_cluster_fe_equation	S	$$\ln(P_{i,t}) = \alpha_{c(i)} + \beta_1 \ln(\text{area}_i)	c6 cluster (gush x settlement label) fixed effects in the equation
+c6_cluster_fe_def	S	cluster fixed effects ($\alpha_c$, one per `gush × settlement label` cluster above)	c6 cluster FE defined at gush x settlement label
+c6_merge_thin_early	S	merge thin early periods (e.g., the first year into one annual period); never merge the latest period, which defines $T$	c6 thin early periods merged, latest period never merged
+c6_robust_trim	S	drop deals with $|\text{residual}| > 3.5 \times 1.4826 \times \text{MAD}$, refit (two passes), and log the trimmed count	c6 robust residual trim 3.5 MAD, count logged
+c6_smoothing	S	precision-weighted ($1/SE^2$) mean over a centred 3-period window (2 at the ends)	c6 precision-weighted 3-period smoothing
+c6_smoothing_why	S	so $\gamma_T$ blends the last 2 periods and a final period with few deals cannot drive $r_{\text{time}}$ alone; propagate SEs through the same weights	c6 why endpoint smoothing; SEs propagated
+c6_rtime_smoothed	S	on the smoothed curve: $r_{\text{time}}(t \rightarrow T)	c6 r_time read off the smoothed curve
+c6_refs_pointer	S	Formulas: `references/adapters_and_schema.md` §4.	c6 proxy formulas live in references
+c6_bmn_diagnostic	S	(Bailey-Muth-Nourse / BMN)** on same-size pairs: cross-check the curve's shape; report it, do not weight it.	c6 BMN is a diagnostic cross-check
+c6_side_by_side	S	always report both (and CBS National) side by side per period	c6 proxy vs CBS slopes always side by side
+c6_fe_table	S	**Cluster fixed-effect table:** report each cluster's $\alpha_c$ (SE, n) relative to the subject settlement	c6 settlement-level FE table
+c6_fe_subject_cluster	S	whose clean deals enter the fit as their own cluster and stay primary	c6 subject settlement deals are their own cluster in the fit, stay primary
+c6_fe_table_is_peer_evidence	S	This table is the evidence for the Strict Separation Rule's price-level check; without it a neighbour stays trend-only.	c6 FE table is the evidence for the c3 peer price-level check
+c6_ref_section	A	## 4. Proxy Time-Trend Method (SKILL.md Phase 5B)	c6 references section with proxy formulas
+c6_ref_periods	A	`period(d)` = `YYYYH1` (months 1–6) or `YYYYH2`	c6 semi-annual period labels
+c6_ref_trim	A	`|e_i| > 3.5 × 1.4826 × MAD`	c6 trim threshold formula
+c6_ref_smooth_w	A	`w_kq = (1/SE_q²) / Σ_{q∈W_k} (1/SE_q²)`	c6 precision weights
+c6_ref_rtime_se	A	`SE(ln(1 + r_time)) = sqrt(cᵀ Σ_γ c)`	c6 SE of r_time via contrast
+c6_ref_bmn	A	it checks the shape and is not weighted	c6 BMN diagnostic only
+c6_ref_fe_gap	A	`exp(α_c − α_subject) − 1`	c6 cluster price-level gap vs subject
