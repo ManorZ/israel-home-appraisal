@@ -42,6 +42,23 @@ class BacktestEstimateTests(unittest.TestCase):
         o = good(); o["methods"][0]["weight"] = True
         self.assertTrue(self.v(o))
 
+    def test_rejects_nonfinite_negative_and_nonascii(self):
+        o = good(); o["methods"][0]["weight"] = float("nan")
+        self.assertTrue(self.v(o))
+        o = good(); o["sigma_total"] = float("inf")
+        self.assertTrue(self.v(o))
+        o = good(); o["bands"]["95"][1] = float("inf")
+        self.assertTrue(self.v(o))
+        o = good(); o["methods"][0]["weight"] = 1.5; o["methods"][1]["weight"] = -0.5
+        o["methods"][2]["weight"] = 0.0
+        self.assertTrue(any("weight" in m for m in self.v(o)))
+        o = good(); o["methods"][0]["mu"] = 0
+        self.assertTrue(self.v(o))
+        o = good(); o["valuation_date"] = "\u0662\u0660\u0662\u0666-01-01"
+        self.assertTrue(any("valuation_date" in m for m in self.v(o)))
+        o = good(); o["time_index"]["periods_used"] = ["\u0662\u0660\u0662\u0665-11"]
+        self.assertTrue(any("time_index" in m for m in self.v(o)))
+
     def test_naive_only_as_sole_method(self):
         o = good(); o["methods"] = [{"id": "NAIVE", "weight": 1, "mu": 4500000}]
         self.assertEqual(self.v(o), [])

@@ -1,6 +1,7 @@
 """The estimate.json contract: the example inlined in agent prompts, plus the validator."""
 import datetime as dt
 import json
+import math
 import os
 import re
 
@@ -31,7 +32,7 @@ _BAND_KEYS = ("68", "80", "95")
 
 
 def _num(x):
-    return isinstance(x, (int, float)) and not isinstance(x, bool)
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
 def _int(x):
@@ -39,7 +40,7 @@ def _int(x):
 
 
 def _date(s, fmt):
-    if not isinstance(s, str) or not re.fullmatch(r"\d{4}-\d{2}" + (r"-\d{2}" if fmt == "d" else ""), s):
+    if not isinstance(s, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}" + (r"-[0-9]{2}" if fmt == "d" else ""), s):
         return False
     try:
         dt.date(int(s[:4]), int(s[5:7]), int(s[8:10]) if fmt == "d" else 1)
@@ -101,6 +102,9 @@ def validate_estimate(obj, target_id):
                 elif e["id"] not in _METHOD_IDS and not (e["id"] == "NAIVE" and len(m) == 1):
                     errs.append("methods[%d].id invalid: %r" % (i, e["id"]))
                     ok = False
+            if ok and any(e["weight"] < 0 or e["mu"] <= 0 for e in m):
+                errs.append("methods weight must be >= 0 and mu > 0")
+                ok = False
             if ok and abs(sum(e["weight"] for e in m) - 1) > 0.01:
                 errs.append("methods weights must sum to 1 +/- 0.01")
     if "n_recent_comps" in obj and not (_int(obj["n_recent_comps"]) and obj["n_recent_comps"] >= 0):
