@@ -176,7 +176,7 @@ The Phase 8 HTML dashboard generator consumes **one single normalized JSON objec
   },
   "macro_modes": [
     {
-      "id": "none|base|district|proxy",
+      "id": "none|base|national|district|proxy",
       "label": "",
       "short_desc": "",
       "cbs_mult": 1.0,
@@ -184,6 +184,7 @@ The Phase 8 HTML dashboard generator consumes **one single normalized JSON objec
       "interpolated_periods": false
     }
   ],
+  "default_macro": "base|district",
   "renovation_model": {
     "default_value": 0,
     "min": 0,
@@ -192,10 +193,12 @@ The Phase 8 HTML dashboard generator consumes **one single normalized JSON objec
     "decay_note": "",
     "method_pass_through": {
       "comps": 1.0,
-      "cohort": 0.0,
+      "cohort": 1.0,
       "cbs": 1.0,
-      "rs_long": 0.0,
-      "residual": 1.0
+      "rs_long": 0.5,
+      "residual": 1.0,
+      "hedonic": 1.0,
+      "yield": 1.0
     }
   },
   "capex_items": [
@@ -261,6 +264,9 @@ The Phase 8 HTML dashboard generator consumes **one single normalized JSON objec
 **Field rules (they restate `SKILL.md`; if the two ever differ, `SKILL.md` wins):**
 - `meta.user_role`: `buyer` (default), `seller`, or `market_check` (SKILL.md Phase 0 "general market check").
 - Provenance fields (`subject.renovation_provenance`, `legal_risk_flags[].provenance`, `capex_items[].provenance`) use the four SKILL.md tiers, so an invoice-backed CapEx quote can be `verified_doc`. `renovation_provenance` may also be `none`, meaning no renovation claim was made (not a fifth evidence tier).
+- `macro_modes`: ids `none|base|national|district|proxy` with labels `No Cooling` / `Base` / `CBS National` / `CBS District` / `Local Proxy Curve` (SKILL.md Phase 6 Macro Modes); `proxy` only when Phase 5B ran. `base` is `national` without a proxy curve, else the log-blend `r_base = sqrt((1 + r_national)(1 + r_proxy)) - 1`, per comp factor and for `cbs_mult`. `default_macro` is the mode selected on load: `base` when a proxy curve exists, else `district`.
+- `renovation_model.method_pass_through`: share of `R` each method adds (SKILL.md Phase 6 Renovation residual). The values shown assume the renovation came after the prior sale `t0`; set `cohort`, `cbs` and `rs_long` to `0.0` when it came before (`P0` already prices it), and `hedonic` / `yield` to `0.0` when that model already captures renovation.
+- `residual_params.useful_life_yrs` (`50`), `residual_params.floor_pct` (`0.10`), `renovation_model.step` and `capex_items[].step` are `Expert Heuristic` starting points, not baked-in assumptions (SKILL.md Guardrail 3): expose `L` and `f_min` as live sliders, and scale each step to its slider's range.
 - `methods[].source_kind`: `Hybrid` is the token for SKILL.md's `Hybrid (Data + Heuristic)`; display it with the full label.
 - `bid_strategy_params` percentages are offsets from `netMu = μ - CapEx` (SKILL.md Phase 7):
   - Buyer opening bid `netMu × [1 - open_low_pct, 1 - open_high_pct]`: `0.08 / 0.04` for standard risk; when `elevated_risk` is true set `0.11 / 0.05` (`[0.89, 0.95]`).

@@ -111,6 +111,36 @@ class PeerPriceUse(unittest.TestCase):
                 self.assertEqual(F.peer_price_role(approved, gap), role)
 
 
+class RenoPassThroughAndMacroC4(unittest.TestCase):
+    """c4 (#1, #8): renovation pass-through defaults and the Base macro mode."""
+
+    def test_pass_through_post_t0(self):
+        self.assertEqual(F.reno_pass_through(True), {"comps": 1.0, "cohort": 1.0, "cbs": 1.0, "rs_long": 0.5,
+                                                     "residual": 1.0, "hedonic": 1.0, "yield": 1.0})
+
+    def test_pass_through_pre_t0_is_already_in_p0(self):
+        pt = F.reno_pass_through(False)
+        self.assertEqual((pt["cohort"], pt["cbs"], pt["rs_long"]), (0.0, 0.0, 0.0))  # all anchored on P0
+        self.assertEqual((pt["comps"], pt["residual"]), (1.0, 1.0))
+
+    def test_pass_through_model_captures_renovation(self):
+        pt = F.reno_pass_through(True, model_captures_reno=("hedonic",))
+        self.assertEqual((pt["hedonic"], pt["yield"]), (0.0, 1.0))
+        with self.assertRaises(ValueError):
+            F.reno_pass_through(True, model_captures_reno=("comps",))
+
+    def test_pass_through_covers_every_method(self):
+        self.assertEqual(set(F.reno_pass_through(True)), set(F.METHOD_IDS))
+
+    def test_base_mode(self):
+        self.assertEqual(F.base_macro_factor(-0.04), -0.04)          # no proxy curve -> CBS National
+        self.assertAlmostEqual(F.base_macro_factor(0.21, 0.0), 0.1, places=12)  # sqrt(1.21 * 1.0) - 1
+        self.assertAlmostEqual(F.base_macro_factor(0.10, -0.10), (0.99 ** 0.5) - 1, places=12)
+        self.assertEqual(list(F.MACRO_MODES), ["none", "base", "national", "district", "proxy"])
+        self.assertEqual(F.default_macro(True), "base")
+        self.assertEqual(F.default_macro(False), "district")  # Base would be national-only
+
+
 class LawOfTotalVariance(unittest.TestCase):
     def test_case5_lotv_table(self):
         r = F.lotv([(0.4, 3_000_000, 200_000), (0.3, 3_300_000, 150_000), (0.3, 2_700_000, 250_000)])

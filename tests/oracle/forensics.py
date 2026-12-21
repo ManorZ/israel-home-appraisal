@@ -54,6 +54,11 @@ WALK_AWAY = 1.05
 SELLER_ANCHOR = (1.04, 1.08)
 SELLER_CLOSE = (0.98, 1.02)
 SELLER_FLOOR = 0.95
+# c4 (#8): macro mode ids with their dashboard labels (no toggle order is prescribed); the
+# default mode depends on whether a proxy curve exists (see default_macro()).
+MACRO_MODES = OrderedDict([("none", "No Cooling"), ("base", "Base"), ("national", "CBS National"),
+                           ("district", "CBS District"), ("proxy", "Local Proxy Curve")])
+METHOD_IDS = ("comps", "cohort", "cbs", "rs_long", "residual", "hedonic", "yield")
 
 # Flag names. SKILL.md names the first two and ASSESSMENT_OVERRIDE; the rest come from the
 # clean_tax_exports pseudocode in references/adapters_and_schema.md, or (marked *)
@@ -108,6 +113,14 @@ AMBIGUITY_CHOICES = {
                "Moderate n36 >= 6, else Sparse. The comparability filter itself is the caller's.",
     "peer_level_gap": "c3 (SKILL.md 5B): 'material' level gap has no numeric threshold in SKILL.md; the caller "
                       "supplies the boolean (None = check not done -> trend only).",
+    "reno_pass_through": "SETTLED (c4, SKILL.md 6 Renovation residual): share of R added per method: comps 1.0, "
+                         "cohort and cbs 1.0 and rs_long 0.5 only when the renovation came after the prior sale t0 "
+                         "(else 0.0: M2 / M3 / M4 are all anchored on P0, which already prices it), residual 1.0, "
+                         "hedonic / yield 1.0 unless the model already captures renovation (then 0.0).",
+    "macro_base": "SETTLED (c4, SKILL.md 6 Macro Modes): Base = CBS National without a proxy curve, else the "
+                  "log-blend (1 + r_base) = sqrt((1 + r_national)(1 + r_proxy)), per comp factor and for cbs_mult. "
+                  "default_macro = base when a proxy curve exists, else district (accepted run; keeps the "
+                  "headline on the district series that M1 / M2 / M3 prefer, national stays a sensitivity).",
     "mad": "raw (unscaled) MAD; MAD == 0 -> nothing flagged.",
     "rounding": "SETTLED (SKILL.md Phase 7): each endpoint rounded to the nearest multiple, halves up, step tier "
                 "chosen once from netMu. Still open: walk-away is rounded after the min() (as the "
@@ -465,6 +478,36 @@ def active_methods(*, has_prior_sale, n_recent_comps, cohort_ok=False, cbs_avail
     if rent_comps:
         act.add("M7")
     return act
+
+
+def reno_pass_through(reno_after_t0, model_captures_reno=()):
+    """c4 (#1): default renovation_model.method_pass_through. A renovation after the subject's prior
+    sale t0 is not in P0, so M2 / M3 add it in full and M4 adds half (repeat-sales CAGR already embeds
+    normal upkeep); one before t0 is already priced in P0, which all three are anchored on. M6 / M7 add
+    it unless their model captures it."""
+    post = 1.0 if reno_after_t0 else 0.0
+    out = {"comps": 1.0, "cohort": post, "cbs": post, "rs_long": 0.5 * post, "residual": 1.0,
+           "hedonic": 1.0, "yield": 1.0}
+    for m in model_captures_reno:
+        if m not in ("hedonic", "yield"):
+            raise ValueError("only hedonic / yield models can capture renovation: %r" % m)
+        out[m] = 0.0
+    return out
+
+
+def default_macro(has_proxy_curve):
+    """c4 (#8): mode selected on load. Base when a proxy curve exists; else CBS District, because without
+    a proxy Base is CBS National, which M1 / M2 / M3 treat only as a sensitivity."""
+    return "base" if has_proxy_curve else "district"
+
+
+def base_macro_factor(r_national, r_proxy=None):
+    """c4 (#8): Base mode period-to-latest factor r. CBS National alone without a proxy curve; else the
+    equal-weight log blend of national and proxy (hedges proxy composition drift vs national
+    under-reaction to the local segment)."""
+    if r_proxy is None:
+        return r_national
+    return math.sqrt((1 + r_national) * (1 + r_proxy)) - 1
 
 
 def renormalize(base_weights, active):

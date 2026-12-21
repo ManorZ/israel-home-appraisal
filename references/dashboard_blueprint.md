@@ -68,9 +68,9 @@ This blueprint defines the mandatory single-file HTML deliverable generated in P
 
 3. **Four Strictly Separated What-If Control Cards (2×2 Grid, `no-print`):**
 
-   * **Card 1 — Market Cycle & Macro (`תנאי שוק ומאקרו`):** Radio/button group from `macro_modes` (e.g., `No Cooling`, `Base`, `District`, `Proxy Gush Curve`) + live shekel delta badge vs. Base (`+ / - X NIS`).
+   * **Card 1 — Market Cycle & Macro (`תנאי שוק ומאקרו`):** Radio/button group from `macro_modes` (`No Cooling`, `Base`, `CBS National`, `CBS District`, `Local Proxy Curve` when present; initially `default_macro`) + live shekel delta badge vs. Base (`+ / - X NIS`).
 
-   * **Card 2 — Property Condition & Renovation (`מצב פיזי ושיפוץ`):** Independent slider (`renovation_model`) showing live `R` and `ΔR` + explicit formula box showing how `ΔR` propagates into each active method.
+   * **Card 2 — Property Condition & Renovation (`מצב פיזי ושיפוץ`):** Independent slider (`renovation_model`) showing live `R` and `ΔR` + explicit formula box showing how `ΔR` propagates into each active method (`method_pass_through`), plus `L` / `f_min` sliders (`residual_params`, `Expert Heuristic`) when M5 is active.
 
    * **Card 3 — Immediate Buyer CapEx (`השלמות קונה מידיות`):** Checkbox + slider per item in `capex_items`, live total badge, `Zero CapEx` button, `Reset Default` button, and explicit exclusion note for unpermitted-work legalization.
 

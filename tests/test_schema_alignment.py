@@ -259,5 +259,69 @@ class ForensicResolutionsC3(unittest.TestCase):
         self.assertEqual(F.BUILT_AREA_USES, ("M1 built-area adjustment", "M5 net land per sqm", "M6 hedonic OLS"))
 
 
+def _line(code, needle):
+    return next((l for l in read_skill_file(code).splitlines() if needle in l), "")
+
+
+class RenoMacroDefaultsC4(unittest.TestCase):
+    """c4: renovation pass-through (#1), one macro-mode set (#8), expert-heuristic defaults (#19),
+    cross-checked against the oracle (reno_pass_through, MACRO_MODES, base_macro_factor)."""
+    longMessage = False
+
+    def test_pass_through_defaults_match_oracle(self):
+        b = bundle()
+        self.assertEqual(b["renovation_model"]["method_pass_through"], F.reno_pass_through(True),
+                         "schema pass-through defaults must be the post-t0 defaults (#1)")
+        ids = b["methods"][0]["id"].split("|")
+        self.assertEqual(tuple(ids), F.METHOD_IDS, "pass-through must cover every method id (#1)")
+
+    def test_pass_through_rule_is_stated(self):
+        reno = _line(S, "**Renovation residual ($\\Delta R$):**")
+        for part in ("`renovation_model.method_pass_through`", "after the subject's prior sale $t_0$",
+                     "not in $P_0$", "**0.5** for M4", "M6/M7", "M2/M3/M4"):
+            self.assertIn(part, reno, "SKILL.md renovation rule omits %r (#1)" % part)
+        rule = _line(A, "`renovation_model.method_pass_through`:")
+        self.assertIn("set `cohort`, `cbs` and `rs_long` to `0.0`", rule, "schema rule omits the pre-t0 case (#1)")
+
+    def test_macro_modes_are_one_set(self):
+        b = bundle()
+        self.assertEqual(b["macro_modes"][0]["id"].split("|"), list(F.MACRO_MODES), "macro ids (#8)")
+        self.assertEqual(b.get("default_macro"), "|".join((F.default_macro(True), F.default_macro(False))),
+                         "bundle default_macro enumerates base|district (#8)")
+        skill = _line(S, "**Macro Modes:**")
+        card1 = _line(D, "**Card 1 — Market Cycle & Macro")
+        for label in F.MACRO_MODES.values():
+            self.assertIn("`%s`" % label, skill, "SKILL.md macro modes omit %s (#8)" % label)
+            self.assertIn("`%s`" % label, card1, "blueprint Card 1 omits %s (#8)" % label)
+        self.assertIn("`none|base|national|district|proxy`", skill)
+        self.assertIn("default `base` when a proxy curve exists, else `district`", skill, "conditional default (#8)")
+        self.assertIn("`base` when a proxy curve exists, else `district`", _line(A, "`macro_modes`:"),
+                      "schema default_macro rule (#8)")
+        self.assertNotIn("toggle order", skill, "SKILL.md must not prescribe a toggle order (#8)")
+        self.assertIn("`default_macro`", card1)
+        text = read_skill_file(S)
+        for old in ("Zero Cooling", "District / Full Proxy Curve"):
+            self.assertNotIn(old, text, "SKILL.md still uses the old macro label %r (#8)" % old)
+        self.assertNotIn("Proxy Gush Curve", card1, "blueprint still uses the old proxy label (#8)")
+
+    def test_base_mode_definition(self):
+        skill = _line(S, "**Macro Modes:**")
+        self.assertIn("CBS National when no proxy curve exists", skill, "Base fallback (#8)")
+        self.assertIn("\\sqrt{(1 + r_{\\text{nat}})(1 + r_{\\text{proxy}})}", skill, "Base log-blend (#8)")
+        rule = _line(A, "`macro_modes`:")
+        self.assertIn("sqrt((1 + r_national)(1 + r_proxy)) - 1", rule, "schema Base rule (#8)")
+        self.assertAlmostEqual(F.base_macro_factor(0.21, 0.0), 0.1, places=12)
+
+    def test_numeric_defaults_are_expert_heuristic_sliders(self):
+        rule = _line(A, "`residual_params.useful_life_yrs`")
+        for part in ("`residual_params.floor_pct`", "`renovation_model.step`", "`capex_items[].step`",
+                     "`Expert Heuristic` starting points", "live sliders"):
+            self.assertIn(part, rule, "schema defaults rule omits %r (#19)" % part)
+        m5 = _line(S, "**M5 depreciation inputs:**")
+        for part in ("$L$", "$f_{\\text{min}}$", "`Expert Heuristic`", "live dashboard sliders"):
+            self.assertIn(part, m5, "SKILL.md M5 inputs rule omits %r (#19)" % part)
+        self.assertIn("`f_min`", _line(D, "**Card 2 — Property Condition"), "blueprint has no L / f_min slider (#19)")
+
+
 if __name__ == "__main__":
     unittest.main()
