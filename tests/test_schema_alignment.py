@@ -475,5 +475,68 @@ class ProxyTrendMethodC6(unittest.TestCase):
         self.assertNotIn("w_kq", read_skill_file(S), "weight formula belongs in references (c6)")
 
 
+def _qa_items():
+    return [l for l in read_skill_file(D).splitlines() if l.startswith("* [ ]")]
+
+
+class DashboardHardeningC7(unittest.TestCase):
+    """c7 (#20, #21 + run lessons): CDN libraries stay allowed but the file degrades gracefully
+    offline; the Guardrail 5 disclaimer is a dashboard requirement and a QA item; Forest labels
+    use lane / collision avoidance (oracle assign_label_lanes); QA runs headlessly when possible."""
+    longMessage = False
+
+    def test_cdn_allowed_with_offline_fallback(self):
+        bp = read_skill_file(D)
+        self.assertIn("Use CDN links only for fonts", bp, "CDN allowlist kept (accepted run used CDN Chart.js)")
+        off = _line(D, "* **Offline Fallback:**")
+        for part in ("`typeof Chart === 'undefined'`", "hide each chart canvas and show an inline note",
+                     "every number and table"):
+            self.assertIn(part, off, "blueprint offline fallback omits %r (#20)" % part)
+        p8 = _line(S, "**Generate the single-file interactive HTML dashboard**")
+        self.assertIn("all CSS/JS inline in one file", p8)
+        self.assertIn("every number and table must still render offline", p8,
+                      "SKILL.md Phase 8 must reconcile 'inline' with the CDN allowlist (#20)")
+        qa = next((l for l in _qa_items() if "**Offline fallback:**" in l), "")
+        self.assertIn("DOM ID audit still passes", qa, "offline QA item keeps the DOM ID audit (#20)")
+
+    def test_disclaimer_is_a_dashboard_requirement(self):
+        g5 = _line(S, "**Advisory disclaimer:**")
+        phrase = re.search(r"\*\*not\*\* a certified real-estate appraisal \(`[^`]+`\)", g5).group(0)
+        layout = _file_section(D, "## 2. Structural Layout", "## 3. Live Math Engine Rules")
+        self.assertIn(phrase, layout, "blueprint layout must carry the Guardrail 5 wording (#21)")
+        self.assertIn("header or footer", _line(D, "* **Advisory Disclaimer"), "(#21)")
+        qa = next((l for l in _qa_items() if "**Advisory disclaimer:**" in l), "")
+        self.assertIn("Guardrail 5", qa, "disclaimer QA item (#21)")
+        self.assertIn("Guardrail 5 disclaimer", _line(S, "**Generate the single-file interactive HTML dashboard**"))
+
+    def test_forest_label_lanes_rule_matches_oracle(self):
+        rule = _line(D, "* **Label Collision Avoidance:**")
+        for part in ("never overlap each other or fall outside the SVG `viewBox`",
+                     "first lane where it clears every label already placed", "clamp"):
+            self.assertIn(part, rule, "blueprint label rule omits %r" % part)
+        self.assertTrue(any("**Forest label collisions:**" in l for l in _qa_items()), "label QA item")
+        # two labels whose markers nearly coincide (mu vs Ask) -> different lanes; a far one reuses lane 0
+        ext = [F.label_extent("μ 2.90M", 300, 12, "middle"), F.label_extent("Ask 2.95M", 310, 12, "middle"),
+               F.label_extent("Rebuild 4.1M", 600, 12, "middle")]
+        self.assertEqual(F.assign_label_lanes(ext), [0, 1, 0])
+        self.assertEqual(F.clamp_extent(-10, 40, 700), (0.0, 50))
+        self.assertEqual(F.clamp_extent(680, 720, 700), (660, 700.0))
+
+    def test_headless_qa_recipe(self):
+        bp = read_skill_file(D)
+        self.assertIn("## 5. Headless QA Recipe", bp, "blueprint headless QA recipe missing (c7)")
+        rec = bp[bp.index("## 5. Headless QA Recipe"):]
+        for part in ("`node` + `jsdom`", "no `Chart` global", "no `NaN`, `undefined` or `Infinity`",
+                     "changes net value (`μ − CapEx`) but leaves `σ_total`", "switching macro mode changes `μ`",
+                     "If Node is not available"):
+            self.assertIn(part, rec, "headless QA recipe omits %r" % part)
+        self.assertNotIn("```", rec, "recipe, not bundled run code (Guardrail 1)")
+        self.assertIn("run its QA checklist headlessly when Node is available",
+                      _line(S, "**Generate the single-file interactive HTML dashboard**"))
+
+    def test_qa_checklist_count(self):
+        self.assertEqual(len(_qa_items()), 16, "13 items + offline fallback, disclaimer, label collisions (c7)")
+
+
 if __name__ == "__main__":
     unittest.main()

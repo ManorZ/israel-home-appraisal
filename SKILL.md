@@ -228,7 +228,7 @@ Activate **only** methods supported by verified data. Re-normalize weights of ac
    - Conditional flags: **Unpermitted alterations / facade changes** (warn against verbal broker promises; recommend `AS-IS` exclusion, escrow holdback, deadline, and lender-appraisal impact check!), **shared parcel / `מושע` agreements** (`הסכם שיתוף`), **condo bylaws & building reserve** (`תקנון בית משותף`), **corner/arterial noise & open-field zoning (`תב"ע`)**, **urban renewal status**.
 
 ### Phase 8 — Deliverable Generation (Summary + Interactive HTML Dashboard)
-1. **Generate the single-file interactive HTML dashboard** following every requirement and QA assertion in `references/dashboard_blueprint.md` (saved as `<slug>_dashboard.html` — all CSS/JS inline in one file).
+1. **Generate the single-file interactive HTML dashboard** following every requirement and QA assertion in `references/dashboard_blueprint.md` (saved as `<slug>_dashboard.html` — all CSS/JS inline in one file; CDN libraries (fonts, Tailwind, Chart.js) are optional enhancements, so every number and table must still render offline). Show the Guardrail 5 disclaimer in the dashboard header or footer, and run its QA checklist headlessly when Node is available (blueprint §4–5).
 2. **Provide a concise executive response** referencing the dashboard, highlighting:
    - Headline weighted estimate, uncertainty bands, adjusted value after CapEx, and comparison to asking price (if supplied).
    - Key forensic findings (cap splits, settlement mislabels, data-entry errors, proxy time-slope results).

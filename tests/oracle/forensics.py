@@ -104,6 +104,8 @@ AMBIGUITY_CHOICES = {
                     "treated as a Category A/B house (Phase 5A geometry is collected for A/B only).",
     "oracle_flag_names": "flags marked * are oracle-internal labels; no eval grader requires the agent to use them.",
     "area_base": "15% is taken of the earlier sale's built area (area1).",
+    "label_width": "c7: Forest label width is approximated as chars x font-size x 0.6 and lanes need a 4 px gap; "
+                   "the blueprint fixes the rule (no overlap, inside the viewBox), not these constants.",
     "time_units": "years = days / 365.25, months = days / 30.4375 (same convention as the reference run). "
                   "Consequence: a pair spanning exactly 5 calendar years with ONE leap day (1826 days, "
                   "4.9993 yrs) fails 'span >= 5.0'; with two leap days (1827 days) it passes. Exactly 24 "
@@ -737,6 +739,42 @@ def precision_smooth(periods, gamma, cov):
 def cluster_level_gap(alpha_c, alpha_subject):
     """references §4 step 8: price-level gap of a cluster vs the subject settlement's cluster."""
     return math.exp(alpha_c - alpha_subject) - 1
+
+
+# ---- c7: dashboard Forest Plot label lanes (blueprint §2 Forest, Label Collision Avoidance) ----
+LABEL_CHAR_W = 0.6   # label width ~ chars x font-size x 0.6 when no layout engine measures it
+LABEL_GAP = 4        # minimum horizontal clearance between two labels in one lane (px)
+
+
+def label_extent(text, x, font_size, anchor="start"):
+    """Approximate (x0, x1) of an SVG <text> label from its anchor point."""
+    w = len(text) * font_size * LABEL_CHAR_W
+    x0 = x - w / 2 if anchor == "middle" else x - w if anchor == "end" else x
+    return (x0, x0 + w)
+
+
+def clamp_extent(x0, x1, plot_w):
+    """Shift a label horizontally so it stays inside [0, plot_w] (never clipped by the viewBox)."""
+    if x0 < 0:
+        return (0.0, x1 - x0)
+    if x1 > plot_w:
+        return (x0 - (x1 - plot_w), float(plot_w))
+    return (x0, x1)
+
+
+def assign_label_lanes(extents, gap=LABEL_GAP):
+    """Greedy first-fit: each label (in the given order) goes to the first lane where it clears every
+    label already placed by >= gap, else a new lane. Returns the lane index per label."""
+    lanes, out = [], []
+    for x0, x1 in extents:
+        li = next((i for i, lane in enumerate(lanes)
+                   if all(x1 + gap <= a or x0 >= b + gap for a, b in lane)), None)
+        if li is None:
+            lanes.append([])
+            li = len(lanes) - 1
+        lanes[li].append((x0, x1))
+        out.append(li)
+    return out
 
 
 def run_phase4(rows, *, scope, caps, valuation_date, expected_label, geometry=None,

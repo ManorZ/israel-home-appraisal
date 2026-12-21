@@ -64,7 +64,7 @@ class AdaptersSchemaInvariants(unittest.TestCase):
 
 
 class DashboardBlueprintInvariants(unittest.TestCase):
-    """references/dashboard_blueprint.md: layout, reactivity engine, 13-item QA checklist."""
+    """references/dashboard_blueprint.md: layout, reactivity engine, 16-item QA checklist."""
 
 
 _CLASS = {"S": SkillMdInvariants, "A": AdaptersSchemaInvariants, "D": DashboardBlueprintInvariants}
@@ -136,9 +136,9 @@ class FrontmatterAndStructure(unittest.TestCase):
         self.assertTrue(desc, "description is empty")
         self.assertLessEqual(len(desc), 1024, "description longer than 1024 chars (%d)" % len(desc))
 
-    def test_qa_checklist_has_13_items(self):
+    def test_qa_checklist_has_16_items(self):
         n = read_skill_file("references/dashboard_blueprint.md").count("* [ ]")
-        self.assertEqual(n, 13, "Mandatory Pre-Delivery QA checklist must keep exactly 13 items, found %d" % n)
+        self.assertEqual(n, 16, "Mandatory Pre-Delivery QA checklist must keep exactly 16 items (13 + c7 offline, disclaimer, labels), found %d" % n)
 
     def test_method_catalog_m1_to_m7(self):
         text = read_skill_file("SKILL.md")

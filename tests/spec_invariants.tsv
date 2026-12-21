@@ -424,3 +424,21 @@ c6_ref_smooth_w	A	`w_kq = (1/SE_q²) / Σ_{q∈W_k} (1/SE_q²)`	c6 precision wei
 c6_ref_rtime_se	A	`SE(ln(1 + r_time)) = sqrt(cᵀ Σ_γ c)`	c6 SE of r_time via contrast
 c6_ref_bmn	A	it checks the shape and is not weighted	c6 BMN diagnostic only
 c6_ref_fe_gap	A	`exp(α_c − α_subject) − 1`	c6 cluster price-level gap vs subject
+c7_p8_offline	S	every number and table must still render offline	c7 #20 Phase 8: CDN assets optional, offline rendering required
+c7_p8_disclaimer	S	Show the Guardrail 5 disclaimer in the dashboard header or footer	c7 #21 Phase 8: disclaimer in the dashboard
+c7_p8_headless	S	run its QA checklist headlessly when Node is available	c7 Phase 8: headless QA pointer
+c7_db_offline	D	* **Offline Fallback:**	c7 #20 offline fallback rule
+c7_db_chart_guard	D	`typeof Chart === 'undefined'`	c7 #20 guard every Chart.js call
+c7_db_canvas_note	D	hide each chart canvas and show an inline note in its place	c7 #20 canvases replaced by an inline note
+c7_db_disclaimer	D	* **Advisory Disclaimer (SKILL.md Guardrail 5):**	c7 #21 disclaimer in header/footer
+c7_db_disclaimer_text	D	**not** a certified real-estate appraisal (`שומת מקרקעין מוסמכת`)	c7 #21 same wording as Guardrail 5
+c7_db_label_lanes	D	* **Label Collision Avoidance:**	c7 forest label lane rule
+c7_db_label_greedy	D	first lane where it clears every label already placed	c7 greedy first-fit lanes (= oracle assign_label_lanes)
+c7_qa_offline	D	* [ ] **Offline fallback:**	c7 QA 14
+c7_qa_disclaimer	D	* [ ] **Advisory disclaimer:**	c7 QA 15
+c7_qa_labels	D	* [ ] **Forest label collisions:**	c7 QA 16
+c7_qa_headless	D	## 5. Headless QA Recipe	c7 headless QA recipe section
+c7_qa_headless_jsdom	D	`node` + `jsdom`	c7 headless QA tooling
+c7_qa_headless_nan	D	no `NaN`, `undefined` or `Infinity`	c7 headless leaf-text assertion
+c7_qa_headless_capex	D	changes net value (`μ − CapEx`) but leaves `σ_total`	c7 headless CapEx/sigma invariant
+c7_qa_headless_macro	D	switching macro mode changes `μ`	c7 headless macro invariant

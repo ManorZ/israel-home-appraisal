@@ -6,6 +6,8 @@ This blueprint defines the mandatory single-file HTML deliverable generated in P
 
 * **Single-File Mandate:** Output exactly **one** self-contained `.html` file (`<slug>_dashboard.html`). Inline all CSS, JavaScript, and `APPRAISAL_BUNDLE` data. Use CDN links only for fonts (e.g., `Heebo` for Hebrew RTL, `Inter` for English LTR), Tailwind CSS, and Chart.js.
 
+* **Offline Fallback:** The file is often opened offline or from a mail attachment, so CDN assets are enhancements only: every number and table, the Forest Plot SVG and every control must work from the inline file alone. Guard every Chart.js call with `typeof Chart === 'undefined'`; when it is missing, hide each chart canvas and show an inline note in its place (e.g., "charts need a network connection; the tables hold the same data"). Give fonts a system fallback and keep layout-critical CSS (tabs, print mode, `.num`) inline rather than in Tailwind classes.
+
 * **Locale & Direction:** Set `<html lang="he" dir="rtl">` (or `en`/`ltr` from `meta.lang`). Wrap all numeric cells, ranges, dates, and formulas in a `.num` utility (`font-variant-numeric: tabular-nums; direction: ltr; display: inline-block;`).
 
 * **Color Tokens:**
@@ -31,6 +33,8 @@ This blueprint defines the mandatory single-file HTML deliverable generated in P
 * Context badges (settlement/area, `(gush, parcel, sub_parcel)`, status, valuation date, property type).
 
 * Subject subtitle dynamically pulled from `APPRAISAL_BUNDLE.subject`.
+
+* **Advisory Disclaimer (SKILL.md Guardrail 5):** The header or footer (and the print footer) states that the dashboard is an analytical decision-support estimate, **not** a certified real-estate appraisal (`שומת מקרקעין מוסמכת`), legal opinion, or engineering inspection. The dashboard often travels without the chat that framed it, so it must carry this itself.
 
 * Tab buttons: `One-Pager (Executive Summary)`, `Math & Methods Breakdown`, `Deals Data & Forensic Audit`.
 
@@ -63,6 +67,8 @@ This blueprint defines the mandatory single-file HTML deliverable generated in P
      * Mode B: `Net (After CapEx)` — shifts all method bars, CI bands, and $\mu$ left by $-\text{CapEx}$ while keeping raw market benchmarks anchored (with clear caption explaining the shift).
 
    * **Dynamic X-Axis Bounds:** Compute `minX` and `maxX` dynamically across **all** rendered bars, 95% CIs, $\mu - \text{CapEx}$, `Ask`, `Ask + CapEx`, and `rebuild_ceiling` rounded outward to clean ticks so **zero markers ever clip**.
+
+   * **Label Collision Avoidance:** Annotation labels (method names, $\mu$, $\mu - \text{CapEx}$, `Ask`, `Ask + CapEx`, rebuild ceiling, `-XXXK` / `+XXXK` arrows) must never overlap each other or fall outside the SVG `viewBox`. Close markers (e.g., $\mu$ next to `Ask`) are the normal case, not an edge case. Estimate each label's width (≈ characters × font size × 0.6 without a layout engine), place marker labels in stacked header lanes — each goes to the first lane where it clears every label already placed by a small gap, else opens a new lane — grow the SVG height with the lane count, and clamp a label that would cross the plot edge back inside (flipping `text-anchor` at the edges).
 
    * Explanatory subtitle stating clearly that statistical CIs reflect gross market value uncertainty while known CapEx is deducted separately.
 
@@ -163,3 +169,21 @@ Before delivering any generated dashboard to the user, verify every item below:
 * [ ] **M4 eligibility & `YEAR_BUILT_REGRESSION` audit:** Verify M4 only uses pairs on the same `(gush, parcel, sub_parcel)` with matching `part_sold` tier, `span >= 5.0 yrs`, `t2 <= 24 mo`, similar built area, cooled end price, and zero `YEAR_BUILT_REGRESSION` flags (otherwise deactivated and weights re-normalized).
 
 * [ ] **Percentage bid-band & provenance check:** Verify bid bands derive dynamically from `bid_strategy_params` (no hardcoded `-400K`/`-200K` offsets) and `broker_verbal` claims display visible unverified badges.
+
+* [ ] **Offline fallback:** With Chart.js and every other CDN asset unavailable, all KPIs, tables, the Forest Plot and the controls still render and react, each chart canvas is replaced by its inline note, the DOM ID audit still passes, and no runtime error is thrown.
+
+* [ ] **Advisory disclaimer:** The header or footer (and print layout) shows the SKILL.md Guardrail 5 not-a-certified-appraisal disclaimer.
+
+* [ ] **Forest label collisions:** At default, Mode B, zero / extreme CapEx and low / high renovation, no two Forest Plot labels overlap and none falls outside the `viewBox`.
+
+## 5. Headless QA Recipe
+
+Run the checklist headlessly whenever Node is available: a manual click-through misses a `NaN` in a hidden tab or a label that overlaps only in Mode B. Write a throwaway script outside the deliverable (no code from earlier appraisals) with `node` + `jsdom` (`npm i jsdom` in a scratch folder):
+
+1. Load the file with `new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true })`, stub `window.print`, and collect `error` events.
+2. Run it twice: with no `Chart` global (the offline path) and with a minimal `Chart` stub class (`constructor`, `update`, `resize`) so the chart code executes too.
+3. Let the script reach the live state (e.g., expose `window.__APPRAISAL__ = { state, model, updateAll }`).
+4. Click every tab, macro mode, Forest mode, CapEx checkbox / slider, weight slider (including all zero), renovation, `C_new` with and without sync, `Reset All` and print. After each step assert: no runtime errors; no `NaN`, `undefined` or `Infinity` in the text of any leaf element or SVG `<text>`; every `getElementById` target exists.
+5. Assert the invariants: a CapEx toggle changes net value (`μ − CapEx`) but leaves `σ_total` and the CI bands unchanged; switching macro mode changes `μ` (when the modes' factors differ); comps-matrix rows and footer change on Macro / Renovation; estimated label boxes (from `x`, font size and `text-anchor`) do not intersect and stay inside the `viewBox` in the label scenarios above.
+
+Report PASS / FAIL per checklist item to the user. If Node is not available, say that QA was manual.
