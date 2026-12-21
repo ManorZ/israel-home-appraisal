@@ -1,0 +1,13 @@
+{
+  "exports": ["exports/*.xls"],
+  "markets": [
+    {"id": "example", "settlement": "EXAMPLE TOWN", "expected_label": "EXAMPLE TOWN",
+     "scope": {"90101": "all", "90102": [[1, 50]]},
+     "proxies": [90150]}
+  ],
+  "caps": {"2024": 5000000, "2025": 5000000},
+  "cbs": null,
+  "geometry": [{"gush": 90101, "parcel": 1, "lot_sqm": 500, "dwellings": 1}],
+  "target_natures": ["קוטג' חד משפחתי", "קוטג' דו משפחתי", "בית בודד"],
+  "addresses": [{"gush": 90101, "parcel": 1, "address": "1 Example St"}]
+}
