@@ -124,17 +124,31 @@ class FrontmatterAndStructure(unittest.TestCase):
         self.assertIsNotNone(m, "frontmatter lost its name: field")
         self.assertEqual(m.group(1), "israel-home-appraisal", "skill name changed")
 
-    def test_frontmatter_description(self):
+    def description(self):
         fm = self.frontmatter()
         m = re.search(r"^description:\s*(>-|>|\|)?\s*\n((?:[ \t]+.*\n?)+)", fm + "\n", re.M)
         if m:
-            desc = " ".join(l.strip() for l in m.group(2).splitlines() if l.strip())
-        else:
-            m = re.search(r"^description:\s*(.+)$", fm, re.M)
-            self.assertIsNotNone(m, "frontmatter lost its description: field")
-            desc = m.group(1).strip()
+            return " ".join(l.strip() for l in m.group(2).splitlines() if l.strip())
+        m = re.search(r"^description:\s*(.+)$", fm, re.M)
+        self.assertIsNotNone(m, "frontmatter lost its description: field")
+        return m.group(1).strip()
+
+    def test_frontmatter_description(self):
+        desc = self.description()
         self.assertTrue(desc, "description is empty")
         self.assertLessEqual(len(desc), 1024, "description longer than 1024 chars (%d)" % len(desc))
+
+    def test_frontmatter_description_is_trigger_list(self):
+        # c8: the description decides when the skill loads, so it must say WHEN to use it
+        # (writing-skills: start with "Use when", list triggers) and not summarize the
+        # workflow (a summary lets the agent follow the description instead of the body).
+        desc = self.description()
+        self.assertTrue(desc.startswith("Use when"), "description must start with 'Use when': %r" % desc[:60])
+        for term in ("Israel", "asking price", "gush", "\u05d2\u05d5\u05e9", "Tax Authority",
+                     "\u05de\u05d9\u05d3\u05e2 \u05e0\u05d3\u05dc\"\u05df", "GovMap", "CBS", "appraisal"):
+            self.assertIn(term, desc, "description lost trigger term %r" % term)
+        for step in ("Law-of-Total-Variance", "forensic", "dashboard", "step-by-step"):
+            self.assertNotIn(step, desc, "description summarizes the workflow (%r); list triggers instead" % step)
 
     def test_qa_checklist_has_16_items(self):
         n = read_skill_file("references/dashboard_blueprint.md").count("* [ ]")

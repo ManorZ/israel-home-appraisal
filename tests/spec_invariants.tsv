@@ -1,9 +1,11 @@
 fm_name	S	name: israel-home-appraisal	Frontmatter skill name
 fm_description_head	S	description: >-	Frontmatter description is a folded block scalar
-fm_description_scope	S	End-to-end, evidence-based residential property appraisal and buyer offer-strategy	Description opening phrase
-fm_description_adapters	S	via pluggable manual-or-MCP adapters	Description mentions adapters
-fm_description_lotv	S	Law-of-Total-Variance uncertainty bands	Description mentions LoTV
-fm_description_dashboard	S	interactive HTML dashboard.	Description ends with HTML dashboard deliverable
+fm_description_use_when	S	Use when someone wants to value, appraise, price-check, or bid on a home or plot in	Description is a 'Use when' trigger list (c8), not a workflow summary
+fm_description_asking_price	S	Triggers include "is the asking price fair?",	Description triggers on asking-price / offer questions
+fm_description_gush	S	gush/chelka (גוש/חלקה) parcel numbers	Description triggers on gush/helka parcel IDs
+fm_description_tax_export	S	a Tax Authority real-estate transactions	Description triggers on Tax Authority transaction exports
+fm_description_govmap_cbs	S	GovMap parcel lookups or screenshots, the CBS dwelling price	Description triggers on GovMap and the CBS index
+fm_description_hebrew	S	"שומה לדירה", "הערכת שווי"	Description triggers on Hebrew phrasings
 title_h1	S	# Israel Home Appraisal Skill	Top-level title
 gr_no_hardcoded_geography	S	**No hardcoded geography or market levels:**	Guardrail 1: no baked-in settlements/gush/prices
 gr_dynamic_statutory	S	Never hardcode tax exemption ceilings, VAT rates, purchase-tax brackets, or CBS price index levels.	Guardrail 2: statutory/macro values looked up per valuation date and per transaction year

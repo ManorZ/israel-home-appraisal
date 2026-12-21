@@ -1,14 +1,16 @@
 ---
 name: israel-home-appraisal
 description: >-
-  End-to-end, evidence-based residential property appraisal and buyer offer-strategy
-  workflow for Israel (apartments, duplexes, detached houses, garden units, penthouses,
-  or buildable plots across any city, town, moshav, or settlement). Guides the user
-  step-by-step to supply official government inputs (Tax Authority, GovMap, CBS, Tabu,
-  local GIS) via pluggable manual-or-MCP adapters, performs forensic data cleaning,
-  runs an adaptive multi-method valuation with Law-of-Total-Variance uncertainty bands,
-  estimates immediate buyer CapEx and legal risks, and outputs a self-contained
-  interactive HTML dashboard.
+  Use when someone wants to value, appraise, price-check, or bid on a home or plot in
+  Israel: an apartment, garden unit, penthouse, duplex, detached house, or buildable lot
+  in any city, town, moshav, or settlement. Triggers include "is the asking price fair?",
+  "how much should I offer?", "what is this house worth?", a seller pricing a listing,
+  gush/chelka (גוש/חלקה) parcel numbers, a Tax Authority real-estate transactions
+  export (מידע נדל"ן), GovMap parcel lookups or screenshots, the CBS dwelling price
+  index (מדד מחירי דירות), a Tabu extract (נסח טאבו), or Hebrew requests such as
+  "שומה לדירה", "הערכת שווי" or "כמה להציע על הבית". Use it even when the user only
+  pastes a listing, an address, or a table of nearby sales and wants a fair price or an
+  offer, even without the words "appraisal" or "valuation".
 ---
 
 # Israel Home Appraisal Skill
