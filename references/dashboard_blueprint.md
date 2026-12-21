@@ -48,7 +48,7 @@ This blueprint defines the mandatory single-file HTML deliverable generated in P
 
    * All-In Ask (`Ask + CapEx`, noting excluded closing/tax/permit fees).
 
-   * Bid Strategy Summary (Opening bid, Fair-Close zone, Walk-Away ceiling — computed live via `APPRAISAL_BUNDLE.bid_strategy_params` percentage bands anchored to $\mu - \text{CapEx}$ and rounded to `round_step_nis`; **never** hardcoded fixed-NIS offsets! Display an elevated-risk badge when `elevated_risk === true`).
+   * Bid Strategy Summary (Opening bid, Fair-Close zone, Walk-Away ceiling — computed live via `APPRAISAL_BUNDLE.bid_strategy_params` percentage bands anchored to $\mu - \text{CapEx}$ and rounded to the `round_step_nis` price tier of the live $\mu - \text{CapEx}$; **never** hardcoded fixed-NIS offsets! Display an elevated-risk badge when `elevated_risk === true`. For `meta.user_role === 'seller'`, show Listing Anchor, Realistic Closing Band and Minimum Floor instead).
 
    * Economic Ceiling / Yield Card (`Rebuild Ceiling` for houses/plots, OR `Gross-Yield Equivalent` for apartments if available).
 
@@ -82,7 +82,7 @@ This blueprint defines the mandatory single-file HTML deliverable generated in P
 
    * **3 Uncertainty Intervals Table** (68% / 80% / 95% computed live via Law of Total Variance + explicit caveat on heuristic $\sigma_i$).
 
-   * **Active Valuation Methods Table** (normalized weight, live $\mu_i$, $\sigma_i$, source badge `Empirical` / `Hybrid` / `Expert Heuristic`, concise formula basis).
+   * **Active Valuation Methods Table** (normalized weight, live $\mu_i$, $\sigma_i$, source badge `Empirical` / `Hybrid (Data + Heuristic)` / `Expert Heuristic`, concise formula basis).
 
 5. **Up to 3 Responsive Chart.js Analytical Charts:**
 
@@ -160,6 +160,6 @@ Before delivering any generated dashboard to the user, verify every item below:
 
 * [ ] **Split-cap `declared_consideration` guard:** Verify no multi-row filing double-counted a full-deal consideration (`DECLARED_FULL_DEAL_DUPLICATED`).
 
-* [ ] **M4 eligibility & `YEAR_BUILT_REGRESSION` audit:** Verify M4 only uses pairs with `span >= 5.0 yrs`, `t2 <= 24 mo`, similar built area, cooled end price, and zero `YEAR_BUILT_REGRESSION` flags (otherwise deactivated and weights re-normalized).
+* [ ] **M4 eligibility & `YEAR_BUILT_REGRESSION` audit:** Verify M4 only uses pairs on the same `(gush, parcel, sub_parcel)` with matching `part_sold` tier, `span >= 5.0 yrs`, `t2 <= 24 mo`, similar built area, cooled end price, and zero `YEAR_BUILT_REGRESSION` flags (otherwise deactivated and weights re-normalized).
 
 * [ ] **Percentage bid-band & provenance check:** Verify bid bands derive dynamically from `bid_strategy_params` (no hardcoded `-400K`/`-200K` offsets) and `broker_verbal` claims display visible unverified badges.

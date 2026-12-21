@@ -105,7 +105,7 @@ Ask the user in **one compact message** for:
   - **Select property type:** `דירת מגורים` (all residential sub-types — **never** restrict solely to `קוטג' חד משפחתי` or `דירה בבית קומות`, as valid homes and split rows frequently carry inconsistent `מהות` labels).
   - **Date window:** Recommend last **10–15 years** (or full available range) to capture repeat-sales pairs and the subject's prior sale.
   - **Special case — suspected missing halves:** If a transaction still shows `sum(part_sold) < 1.0` after gush-level export, ask for a targeted parcel export *without* restricting property type (to catch rows classified as land/building rights).
-  - **Sparse market note:** If the target neighborhood has very few transactions (or the user suspects a macro turning point isn't visible locally), proactively offer to accept **2–3 adjacent proxy gushim** of similar property type strictly for **time-slope estimation** (Phase 5).
+  - **Sparse market note:** If the target neighborhood has very few transactions (or the user suspects a macro turning point isn't visible locally), proactively offer to accept **2–4 adjacent proxy gushim** of similar property type strictly for **time-slope estimation** (Phase 5).
 
 ### Phase 3 — Statutory Parameters & Macro Index Lookup (`fetch_statutory_params`, `fetch_cbs_index`)
 Perform automatically via web search / API (or ask user if offline):
@@ -115,7 +115,7 @@ Perform automatically via web search / API (or ask user if offline):
    - The subject's prior-sale period (if applicable),
    - Every recent comparable transaction period (bi-monthly/monthly series table or CSV — **do not** substitute flat per-year haircuts across different months in the same calendar year),
    - Exact peak period **separately for national and district** (peaks and drawdowns frequently differ between national and district series),
-   - Latest published bi-monthly period (flag provisional values per CBS convention — last ~3 published values are provisional).
+   - Latest published bi-monthly period. Flag as provisional the last 3 published values (approximately; follow CBS's own provisional marking).
 4. **Construction / Renovation Benchmarks:** Retrieve current market ranges (before VAT) relevant to the subject's region and build tier, strictly as **documented starting defaults** exposed to live sliders.
 
 ### Phase 4 — Forensic Cleaning & Transaction Reconciliation

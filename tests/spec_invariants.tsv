@@ -52,12 +52,12 @@ phase2_one_file_per_gush	S	**one `.xls`/`.xlsx`/`.csv` file per primary gush**	O
 phase2_property_type	S	`דירת מגורים` (all residential sub-types	All residential subtypes
 phase2_date_window	S	Recommend last **10–15 years**	10-15 year window
 phase2_missing_halves	S	`sum(part_sold) < 1.0` after gush-level export	Missing halves -> targeted parcel export
-phase2_proxy_offer	S	**2–3 adjacent proxy gushim**	Phase 2 proxy count 2-3
+phase2_proxy_offer	S	**2–4 adjacent proxy gushim**	Phase 2 proxy count 2-4 (same as Phase 5B)
 phase3_caps_every_year	S	for every transaction year in the dataset (including the current valuation year)	Caps per year
 phase3_districts	S	(`ירושלים`, `צפון`, `חיפה`, `מרכז`, `תל אביב`, `דרום`)	Six CBS districts
 phase3_no_flat_haircut	S	**do not** substitute flat per-year haircuts across different months in the same calendar year	No flat per-year haircuts
 phase3_peaks_separate	S	Exact peak period **separately for national and district**	Separate peaks
-phase3_provisional	S	last ~3 published values are provisional	Provisional CBS values
+phase3_provisional	S	Flag as provisional the last 3 published values (approximately; follow CBS's own provisional marking).	Provisional CBS values (same wording as schema)
 phase3_benchmarks_sliders	S	strictly as **documented starting defaults** exposed to live sliders	Construction benchmarks are slider defaults
 p4_dedupe_key	S	`(gush, parcel, sub_parcel, sale_date, asset_nature, part_sold, sale_value, declared_consideration)`	8-field dedupe key
 p4_neighbor_bucket	S	**Audit / Neighbor Reference** bucket	Excluded neighbor rows kept in audit bucket
@@ -174,7 +174,7 @@ sch_envelope_source_label	A	`source_label`: Human-readable attribution	Envelope 
 sch_adapter_headers	A	### 1.1 `resolve_parcel`	Adapter sections 1.1..1.6 (also 1.2 fetch_tax_deals, 1.3 fetch_parcel_geometry (Required for Houses/Duplexes/Plots), 1.4 fetch_statutory_params, 1.5 fetch_cbs_index, 1.6 fetch_planning_zoning & fetch_tabu_extract)
 sch_district_enum	A	"district": "jerusalem|north|haifa|central|tel_aviv|south",	District enum
 sch_neighbor_reason	A	"reason": "cross_settlement_boundary"	Excluded scope reason
-sch_tax_input	A	property_filter: "residential_all|all_types", role: "primary|proxy_trend"	fetch_tax_deals input
+sch_tax_input	A	property_filter: "residential_all|all_types", source_role: "primary|trend_proxy"	fetch_tax_deals input (SKILL.md Phase 5B source_role token)
 sch_row_fields	A	"declared_consideration": 0,	Row fields: source_file, role, gush_raw, gush, parcel, sub_parcel, sale_date, declared_consideration, sale_value, asset_nature, part_sold, settlement_label_raw, year_built, built_area_sqm, rooms
 sch_row_part_sold	A	"part_sold": 1.0,	part_sold default
 sch_row_settlement_raw	A	"settlement_label_raw": "",	settlement label field
@@ -187,19 +187,19 @@ sch_visual_flags	A	"visual_flags": ["corner", "pool", "open_view", "accessory_st
 sch_statutory_fields	A	"mas_shevach_single_home_caps": {	statutory caps keyed by year with ceiling_nis, source_url; plus vat_rate, vat_effective_date
 sch_cbs_fields	A	"peak_period_national": "YYYY-MM",	CBS output fields (series_national, series_district, peak_period_*, pct_from_peak_*, yoy_*)
 sch_cbs_rtime	A	`r_time(t_comp -> t_latest) = index(t_latest) / index(t_comp) - 1`	exact r_time
-sch_cbs_provisional	A	the latest 3 bi-monthly index publications are marked provisional by CBS	provisional
+sch_cbs_provisional	A	Flag as provisional the last 3 published values (approximately; follow CBS's own provisional marking).	provisional (same wording as SKILL.md Phase 3)
 sch_ownership_enum	A	"ownership_type": "tabu_private|ila_lease|housing_company|unknown",	ownership enum
 sch_bundle_name	A	(`APPRAISAL_BUNDLE`) embedded inline inside `<script>`	Bundle embedded
 sch_bundle_no_outside_numbers	A	No domain-specific numbers may live outside this object:	All domain numbers in bundle
-sch_meta_role	A	"user_role": "buyer|seller|analyst",	role enum
+sch_meta_role	A	"user_role": "buyer|seller|market_check",	role enum = SKILL.md Phase 0 roles
 sch_meta_category	A	"property_category": "detached|duplex|condo|garden_apt|penthouse|plot",	category enum
 sch_meta_density	A	"density_tier": "dense|moderate|sparse",	density enum
 sch_meta_currency	A	"currency": "ILS",	currency
 sch_meta_cbs_provisional	A	"cbs_provisional_warning": true,	flag
-sch_subject_reno_prov	A	"renovation_provenance": "verified_doc|user_observed|broker_verbal|none",	subject reno provenance enum (no user_estimate)
+sch_subject_reno_prov	A	"renovation_provenance": "verified_doc|user_observed|broker_verbal|user_estimate|none",	subject reno provenance enum: 4 SKILL tiers + none
 sch_subject_asking	A	"asking_price": null,	asking may be null
 sch_subject_prior_sale	A	"prior_sale": {	prior_sale {date,value,years_elapsed}
-sch_legal_flags	A	{ "issue": "", "provenance": "verified_doc|user_observed|broker_verbal", "mitigation": "" }	legal flags enum
+sch_legal_flags	A	{ "issue": "", "provenance": "verified_doc|user_observed|broker_verbal|user_estimate", "mitigation": "" }	legal flags enum: 4 SKILL tiers
 sch_macro_ids	A	"id": "none|base|district|proxy",	macro mode ids
 sch_macro_cool	A	"comp_cool_factors": { "<comp_id>": 0.0 },	per-comp cooling
 sch_macro_interp	A	"interpolated_periods": false	interpolation flag
@@ -210,8 +210,8 @@ sch_reno_pt_cohort	A	"cohort": 0.0,	cohort pass 0.0
 sch_reno_pt_cbs	A	"cbs": 1.0,	cbs pass 1.0
 sch_reno_pt_rs_long	A	"rs_long": 0.0,	rs_long pass 0.0
 sch_reno_pt_residual	A	"residual": 1.0	residual pass 1.0
-sch_capex_item	A	{ "id": "", "label": "", "val": 0, "min": 0, "max": 0, "step": 1000, "checked": true, "ref_range": "", "provenance": "user_observed|user_estimate" }	capex item shape
-sch_bid_round	A	"round_step_nis": 50000,	default round step
+sch_capex_item	A	{ "id": "", "label": "", "val": 0, "min": 0, "max": 0, "step": 1000, "checked": true, "ref_range": "", "provenance": "verified_doc|user_observed|broker_verbal|user_estimate" }	capex item shape: 4 SKILL tiers
+sch_bid_round	A	"round_step_nis": "50000|25000|10000",	round step is tiered, not a single value
 sch_bid_elevated	A	"elevated_risk": false,	elevated flag
 sch_bid_open_low	A	"open_low_pct": 0.08,	0.92
 sch_bid_open_high	A	"open_high_pct": 0.04,	0.96
@@ -280,7 +280,7 @@ db_all_zero_guard	D	**all-zero guard** (falls back to equal weights with warning
 db_reset_all	D	Global `Reset All` button.	reset
 db_capex_buttons	D	`Zero CapEx` button, `Reset Default` button	capex buttons
 db_ci_table	D	**3 Uncertainty Intervals Table**	CI table
-db_source_badges	D	source badge `Empirical` / `Hybrid` / `Expert Heuristic`	method badges
+db_source_badges	D	source badge `Empirical` / `Hybrid (Data + Heuristic)` / `Expert Heuristic`	method badges use SKILL.md labels
 db_chart_max3	D	**Up to 3 Responsive Chart.js Analytical Charts:**	charts
 db_chart3_hide	D	hidden cleanly if $<2$ pairs exist	chart 3 hidden <2 pairs
 db_provenance_badges	D	`verified_doc` / `user_observed` / `broker_verbal` / `user_estimate` claims	DD badges
@@ -307,7 +307,7 @@ qa_cnew_sync	D	* [ ] **`C_new` sync checkbox:** Checking `Sync C_new with Method
 qa_print	D	* [ ] **Print layout check:** Clicking `Full Report / Print PDF` reveals all 3 tabs vertically, hides `.no-print` controls, and resizes all Chart.js canvases cleanly.	QA 9
 qa_numbers	D	* [ ] **Number formatting:** Hebrew/RTL pages render numbers, negatives, dates, and ranges cleanly LTR inside `.num` spans without reversed minus signs or flipped decimals.	QA 10
 qa_declared_guard	D	* [ ] **Split-cap `declared_consideration` guard:** Verify no multi-row filing double-counted a full-deal consideration (`DECLARED_FULL_DEAL_DUPLICATED`).	QA 11
-qa_m4_ybr	D	* [ ] **M4 eligibility & `YEAR_BUILT_REGRESSION` audit:** Verify M4 only uses pairs with `span >= 5.0 yrs`, `t2 <= 24 mo`, similar built area, cooled end price, and zero `YEAR_BUILT_REGRESSION` flags (otherwise deactivated and weights re-normalized).	QA 12
+qa_m4_ybr	D	* [ ] **M4 eligibility & `YEAR_BUILT_REGRESSION` audit:** Verify M4 only uses pairs on the same `(gush, parcel, sub_parcel)` with matching `part_sold` tier, `span >= 5.0 yrs`, `t2 <= 24 mo`, similar built area, cooled end price, and zero `YEAR_BUILT_REGRESSION` flags (otherwise deactivated and weights re-normalized).	QA 12 = full SKILL.md M4 qualification
 qa_bid_provenance	D	* [ ] **Percentage bid-band & provenance check:** Verify bid bands derive dynamically from `bid_strategy_params` (no hardcoded `-400K`/`-200K` offsets) and `broker_verbal` claims display visible unverified badges.	QA 13
 m4_tier_match_p4	S	Match all repeat-sales pairs `(t1, t2)` on the same `(gush, parcel, sub_parcel)` (matching `part_sold` tier).	Phase 4.7 pairs require matching part_sold tier
 m4_qual_full	S	A repeat-sales pair qualifies as an M4 anchor **only** if it shares `(gush, parcel, sub_parcel)` and matching `part_sold` tier, satisfies $|\Delta \text{area}| \le \max(25\text{ sqm}, 15\%)$, carries no `YEAR_BUILT_REGRESSION` flag, spans at least **5.0 years** ($t_2 - t_1 \ge 5.0$), and has its end sale $t_2$ within **24 months** of `valuation_date`.	M4 qualification sentence in full: tier, area, YBR, span, staleness
@@ -328,4 +328,15 @@ phase0_property_type	S	   - Property type (`בית בודד`, `דו-משפחתי
 phase0_reno_provenance	S	plus **provenance** for each claim (`verified_doc` invoices/permits, `user_observed`, or `broker_verbal` unverified statement)	Phase 0 renovation provenance tiers
 phase0_legal_provenance	S	whether seller legalization promises are documented (`verified_doc`) or `broker_verbal`	Phase 0 legalization provenance
 phase0_capex_provenance	S	tagged `user_observed` contractor quote vs. `user_estimate` placeholder)	Phase 0 CapEx provenance
-db_bid_never_hardcoded	D	percentage bands anchored to $\mu - \text{CapEx}$ and rounded to `round_step_nis`; **never** hardcoded fixed-NIS offsets!	Bid KPI card: percentage bands, never fixed-NIS
+db_bid_never_hardcoded	D	percentage bands anchored to $\mu - \text{CapEx}$ and rounded to the `round_step_nis` price tier of the live $\mu - \text{CapEx}$; **never** hardcoded fixed-NIS offsets!	Bid KPI card: percentage bands, tiered rounding, never fixed-NIS
+sch_rule_user_role	A	`meta.user_role`: `buyer` (default), `seller`, or `market_check` (SKILL.md Phase 0 "general market check").	user_role values explained
+sch_rule_reno_none	A	`renovation_provenance` may also be `none`, meaning no renovation claim was made (not a fifth evidence tier).	none = no claim
+sch_rule_hybrid_label	A	`Hybrid` is the token for SKILL.md's `Hybrid (Data + Heuristic)`; display it with the full label.	source_kind Hybrid display label
+sch_bid_seller_listing_low	A	"listing_low_pct": 0.04,	seller listing anchor low 1.04
+sch_bid_seller_listing_high	A	"listing_high_pct": 0.08,	seller listing anchor high 1.08
+sch_bid_seller_floor	A	"seller_floor_pct": 0.05	seller minimum floor 0.95
+sch_rule_elevated	A	when `elevated_risk` is true set `0.11 / 0.05` (`[0.89, 0.95]`)	elevated-risk opening band pcts
+sch_rule_seller	A	Realistic Closing Band reuses `close_*_pct` = `[0.98, 1.02]`, Minimum Floor `netMu × (1 - seller_floor_pct)` = `0.95`	seller closing + floor
+sch_rule_round_tier	A	`round_step_nis` follows the price tier of the live `netMu`: `50000` if `netMu >= 3M ₪`, `25000` for `1.5M–3M ₪`, `10000` below `1.5M ₪`.	tiered rounding picked from netMu
+sch_row_source_role	A	"source_role": "primary|trend_proxy",	raw row proxy role field/value = SKILL.md
+db_bid_seller	D	For `meta.user_role === 'seller'`, show Listing Anchor, Realistic Closing Band and Minimum Floor instead	Bid KPI card seller framing

@@ -36,12 +36,12 @@ Every external call implements a uniform envelope:
 - **Future MCP/API hook:** GovMap search/parcel API (`api.govmap.gov.il`) + spatial polygon intersection against CBS municipal-boundary shapefile.
 
 ### 1.2 `fetch_tax_deals`
-- **Input:** `{ gush_list: number[], date_from: "YYYY-MM-DD", date_to: "YYYY-MM-DD", property_filter: "residential_all|all_types", role: "primary|proxy_trend" }`
+- **Input:** `{ gush_list: number[], date_from: "YYYY-MM-DD", date_to: "YYYY-MM-DD", property_filter: "residential_all|all_types", source_role: "primary|trend_proxy" }`
 - **Output:** Array of raw normalized rows matching exact Tax Authority fields:
   ```json
   {
     "source_file": "",
-    "role": "primary|proxy_trend",
+    "source_role": "primary|trend_proxy",
     "gush_raw": "",
     "gush": 0,
     "parcel": 0,
@@ -110,7 +110,7 @@ Every external call implements a uniform envelope:
   }
   ```
 - **Critical rule:** Store the **full period-by-period series** covering every comparable transaction date so M1/M2 compute exact `r_time(t_comp -> t_latest) = index(t_latest) / index(t_comp) - 1` (never flat per-year haircuts). Track national and district peaks separately.
-- **Future MCP/API hook:** Direct query against CBS public price-index API (`cbs.gov.il`). Note that the latest 3 bi-monthly index publications are marked provisional by CBS.
+- **Future MCP/API hook:** Direct query against CBS public price-index API (`cbs.gov.il`). Flag as provisional the last 3 published values (approximately; follow CBS's own provisional marking).
 
 ### 1.6 `fetch_planning_zoning` & `fetch_tabu_extract` (Due Diligence & Rights)
 - **Output:**
@@ -140,7 +140,7 @@ The Phase 8 HTML dashboard generator consumes **one single normalized JSON objec
     "lang": "he",
     "dir": "rtl",
     "valuation_date": "YYYY-MM-DD",
-    "user_role": "buyer|seller|analyst",
+    "user_role": "buyer|seller|market_check",
     "currency": "ILS",
     "property_category": "detached|duplex|condo|garden_apt|penthouse|plot",
     "density_tier": "dense|moderate|sparse",
@@ -162,7 +162,7 @@ The Phase 8 HTML dashboard generator consumes **one single normalized JSON objec
     "effective_age_yrs": 0,
     "renovation_year": null,
     "renovation_desc": "",
-    "renovation_provenance": "verified_doc|user_observed|broker_verbal|none",
+    "renovation_provenance": "verified_doc|user_observed|broker_verbal|user_estimate|none",
     "asking_price": null,
     "prior_sale": {
       "date": "YYYY-MM-DD",
@@ -171,7 +171,7 @@ The Phase 8 HTML dashboard generator consumes **one single normalized JSON objec
     },
     "visual_notes": [],
     "legal_risk_flags": [
-      { "issue": "", "provenance": "verified_doc|user_observed|broker_verbal", "mitigation": "" }
+      { "issue": "", "provenance": "verified_doc|user_observed|broker_verbal|user_estimate", "mitigation": "" }
     ]
   },
   "macro_modes": [
@@ -199,17 +199,20 @@ The Phase 8 HTML dashboard generator consumes **one single normalized JSON objec
     }
   },
   "capex_items": [
-    { "id": "", "label": "", "val": 0, "min": 0, "max": 0, "step": 1000, "checked": true, "ref_range": "", "provenance": "user_observed|user_estimate" }
+    { "id": "", "label": "", "val": 0, "min": 0, "max": 0, "step": 1000, "checked": true, "ref_range": "", "provenance": "verified_doc|user_observed|broker_verbal|user_estimate" }
   ],
   "bid_strategy_params": {
-    "round_step_nis": 50000,
+    "round_step_nis": "50000|25000|10000",
     "elevated_risk": false,
     "open_low_pct": 0.08,
     "open_high_pct": 0.04,
     "close_low_pct": 0.02,
     "close_high_pct": 0.02,
     "walk_away_pct": 0.05,
-    "cap_walk_away_at_rebuild": true
+    "cap_walk_away_at_rebuild": true,
+    "listing_low_pct": 0.04,
+    "listing_high_pct": 0.08,
+    "seller_floor_pct": 0.05
   },
   "rebuild_ceiling": {
     "enabled": true,
@@ -254,6 +257,16 @@ The Phase 8 HTML dashboard generator consumes **one single normalized JSON objec
   }
 }
 ```
+
+**Field rules (they restate `SKILL.md`; if the two ever differ, `SKILL.md` wins):**
+- `meta.user_role`: `buyer` (default), `seller`, or `market_check` (SKILL.md Phase 0 "general market check").
+- Provenance fields (`subject.renovation_provenance`, `legal_risk_flags[].provenance`, `capex_items[].provenance`) use the four SKILL.md tiers, so an invoice-backed CapEx quote can be `verified_doc`. `renovation_provenance` may also be `none`, meaning no renovation claim was made (not a fifth evidence tier).
+- `methods[].source_kind`: `Hybrid` is the token for SKILL.md's `Hybrid (Data + Heuristic)`; display it with the full label.
+- `bid_strategy_params` percentages are offsets from `netMu = μ - CapEx` (SKILL.md Phase 7):
+  - Buyer opening bid `netMu × [1 - open_low_pct, 1 - open_high_pct]`: `0.08 / 0.04` for standard risk; when `elevated_risk` is true set `0.11 / 0.05` (`[0.89, 0.95]`).
+  - Fair-close `netMu × [1 - close_low_pct, 1 + close_high_pct]`; walk-away `netMu × (1 + walk_away_pct)`, capped at `rebuild_ceiling.low_nis` when `cap_walk_away_at_rebuild` is true.
+  - Seller (`user_role = seller`): Listing Anchor `netMu × [1 + listing_low_pct, 1 + listing_high_pct]` = `[1.04, 1.08]`, Realistic Closing Band reuses `close_*_pct` = `[0.98, 1.02]`, Minimum Floor `netMu × (1 - seller_floor_pct)` = `0.95`.
+  - `round_step_nis` follows the price tier of the live `netMu`: `50000` if `netMu >= 3M ₪`, `25000` for `1.5M–3M ₪`, `10000` below `1.5M ₪`. Pick it again whenever `netMu` changes, because a CapEx edit can move the value into another tier.
 
 ---
 

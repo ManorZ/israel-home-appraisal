@@ -68,7 +68,7 @@ Guide me step by step from Phase 0.
 
 ## Workflow Overview
 
-1. **Phase 0 — Kickoff & Intake:** Address or parcel ID, role (`buyer` / `seller` / `analyst`), optional asking price, renovation info, known CapEx, and unpermitted changes.
+1. **Phase 0 — Kickoff & Intake:** Address or parcel ID, role (`buyer` / `seller` / `market_check`), optional asking price, renovation info, known CapEx, and unpermitted changes.
 2. **Phase 1 — Canonical ID & Boundaries (`resolve_parcel`):** Confirm `(gush, parcel, sub_parcel)` on GovMap and cross-check `nadlan.gov.il`; document shared-gush settlement boundaries.
 3. **Phase 2 — Tax Authority Exports (`fetch_tax_deals`):** Export residential transactions by **gush number only** (never by settlement name filter) over 10–15 years.
 4. **Phase 3 — Statutory & Macro Lookups (`fetch_statutory_params`, `fetch_cbs_index`):** Fetch active VAT rate, Mas Shevach exemption caps for every year in the export, CBS national + district indices, and construction/renovation cost starting ranges.

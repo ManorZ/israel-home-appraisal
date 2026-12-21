@@ -121,7 +121,7 @@ Run Phases 0–8 step by step (pause ONLY when you genuinely need missing parcel
 Use this in an existing appraisal session when local recent volume (`<=24–36 months`) is thin and you export 2–4 nearby comparable gushim solely to measure market cooling/appreciation (`r_time`).
 
 ~~~markdown
-בהמשך להערכת השווי הפעילה שלנו, מצורפים ייצואים מרשות המסים עבור גושים סמוכים בעלי פרופיל דומה (`role = "proxy_trend"`):
+בהמשך להערכת השווי הפעילה שלנו, מצורפים ייצואים מרשות המסים עבור גושים סמוכים בעלי פרופיל דומה (`source_role = "trend_proxy"`):
 - גוש <GUSH_A> (<יישוב/שכונה>)
 - גוש <GUSH_B> (<יישוב/שכונה>)
 - גוש <GUSH_C> (<יישוב/שכונה>)

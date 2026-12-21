@@ -126,7 +126,7 @@
    "kind": "count",
    "meaning": "provenance tier `verified_doc` occurrence count (a rename or drop in any repeat fails)",
    "needle": "verified_doc",
-   "expected": 3
+   "expected": 5
   },
   {
    "id": "tier_count_user_observed_A",
@@ -142,7 +142,7 @@
    "kind": "count",
    "meaning": "provenance tier `broker_verbal` occurrence count (a rename or drop in any repeat fails)",
    "needle": "broker_verbal",
-   "expected": 3
+   "expected": 4
   },
   {
    "id": "tier_count_user_estimate_A",
@@ -150,7 +150,7 @@
    "kind": "count",
    "meaning": "provenance tier `user_estimate` occurrence count (a rename or drop in any repeat fails)",
    "needle": "user_estimate",
-   "expected": 2
+   "expected": 4
   },
   {
    "id": "neg_lines_D",
@@ -160,7 +160,7 @@
    "pattern": "(?i)\\b(never|do\\s+(\\*\\*)?not)\\b",
    "expected": [
     "* **Adaptive Rendering:** Any disabled section (e.g., `asking_price == null`, `rebuild_ceiling.enabled == false`, `proxy_trend.enabled == false`, `repeat_sales_all.length == 0`, or condo mode omitting lot scatter) must hide cleanly or display an informative empty state — **never** show broken charts, `NaN`, or `undefined`.",
-    "   * Bid Strategy Summary (Opening bid, Fair-Close zone, Walk-Away ceiling — computed live via `APPRAISAL_BUNDLE.bid_strategy_params` percentage bands anchored to $\\mu - \\text{CapEx}$ and rounded to `round_step_nis`; **never** hardcoded fixed-NIS offsets! Display an elevated-risk badge when `elevated_risk === true`).",
+    "   * Bid Strategy Summary (Opening bid, Fair-Close zone, Walk-Away ceiling — computed live via `APPRAISAL_BUNDLE.bid_strategy_params` percentage bands anchored to $\\mu - \\text{CapEx}$ and rounded to the `round_step_nis` price tier of the live $\\mu - \\text{CapEx}$; **never** hardcoded fixed-NIS offsets! Display an elevated-risk badge when `elevated_risk === true`. For `meta.user_role === 'seller'`, show Listing Anchor, Realistic Closing Band and Minimum Floor instead).",
     "2. **Never leave orphaned static tables:** If a table is computed dynamically (e.g., `comps-matrix-body` + `comps-matrix-foot`), remove any dead static-array references from `buildStaticTables()`.",
     "4. **Separate `sigma_total` from `CapEx`:** Verify that adjusting a CapEx slider **never** alters `sigma_total` or raw CI width — it shifts `netMu`, `allInAsk`, bid bands, and the Forest Plot CapEx overlays.",
     "* [ ] **Dynamic Forest axis bounds:** Extreme CapEx or high/low renovation sliders never push any marker, label, or ceiling zone outside the SVG `viewBox`."
@@ -185,7 +185,7 @@
    "pattern": "(?i)M4|repeat-sales pair|part_sold` tier",
    "expected": [
     "* **Repeat-Sales Pairs Table** (dates, years elapsed, prices, total %, CAGR, area change, classification badge).",
-    "* [ ] **M4 eligibility & `YEAR_BUILT_REGRESSION` audit:** Verify M4 only uses pairs with `span >= 5.0 yrs`, `t2 <= 24 mo`, similar built area, cooled end price, and zero `YEAR_BUILT_REGRESSION` flags (otherwise deactivated and weights re-normalized)."
+    "* [ ] **M4 eligibility & `YEAR_BUILT_REGRESSION` audit:** Verify M4 only uses pairs on the same `(gush, parcel, sub_parcel)` with matching `part_sold` tier, `span >= 5.0 yrs`, `t2 <= 24 mo`, similar built area, cooled end price, and zero `YEAR_BUILT_REGRESSION` flags (otherwise deactivated and weights re-normalized)."
    ]
   },
   {
@@ -298,7 +298,7 @@
     "  - **Select property type:** `דירת מגורים` (all residential sub-types — **never** restrict solely to `קוטג' חד משפחתי` or `דירה בבית קומות`, as valid homes and split rows frequently carry inconsistent `מהות` labels).",
     "  - **Date window:** Recommend last **10–15 years** (or full available range) to capture repeat-sales pairs and the subject's prior sale.",
     "  - **Special case — suspected missing halves:** If a transaction still shows `sum(part_sold) < 1.0` after gush-level export, ask for a targeted parcel export *without* restricting property type (to catch rows classified as land/building rights).",
-    "  - **Sparse market note:** If the target neighborhood has very few transactions (or the user suspects a macro turning point isn't visible locally), proactively offer to accept **2–3 adjacent proxy gushim** of similar property type strictly for **time-slope estimation** (Phase 5)."
+    "  - **Sparse market note:** If the target neighborhood has very few transactions (or the user suspects a macro turning point isn't visible locally), proactively offer to accept **2–4 adjacent proxy gushim** of similar property type strictly for **time-slope estimation** (Phase 5)."
    ]
   },
   {
@@ -511,7 +511,7 @@
    "meaning": "Bid Strategy Summary KPI card (percentage bands, never fixed-NIS offsets)",
    "pattern": "^\\s*\\* Bid Strategy Summary",
    "expected": [
-    "   * Bid Strategy Summary (Opening bid, Fair-Close zone, Walk-Away ceiling — computed live via `APPRAISAL_BUNDLE.bid_strategy_params` percentage bands anchored to $\\mu - \\text{CapEx}$ and rounded to `round_step_nis`; **never** hardcoded fixed-NIS offsets! Display an elevated-risk badge when `elevated_risk === true`)."
+    "   * Bid Strategy Summary (Opening bid, Fair-Close zone, Walk-Away ceiling — computed live via `APPRAISAL_BUNDLE.bid_strategy_params` percentage bands anchored to $\\mu - \\text{CapEx}$ and rounded to the `round_step_nis` price tier of the live $\\mu - \\text{CapEx}$; **never** hardcoded fixed-NIS offsets! Display an elevated-risk badge when `elevated_risk === true`. For `meta.user_role === 'seller'`, show Listing Anchor, Realistic Closing Band and Minimum Floor instead)."
    ]
   },
   {
@@ -540,7 +540,7 @@
     "* [ ] **Print layout check:** Clicking `Full Report / Print PDF` reveals all 3 tabs vertically, hides `.no-print` controls, and resizes all Chart.js canvases cleanly.",
     "* [ ] **Number formatting:** Hebrew/RTL pages render numbers, negatives, dates, and ranges cleanly LTR inside `.num` spans without reversed minus signs or flipped decimals.",
     "* [ ] **Split-cap `declared_consideration` guard:** Verify no multi-row filing double-counted a full-deal consideration (`DECLARED_FULL_DEAL_DUPLICATED`).",
-    "* [ ] **M4 eligibility & `YEAR_BUILT_REGRESSION` audit:** Verify M4 only uses pairs with `span >= 5.0 yrs`, `t2 <= 24 mo`, similar built area, cooled end price, and zero `YEAR_BUILT_REGRESSION` flags (otherwise deactivated and weights re-normalized).",
+    "* [ ] **M4 eligibility & `YEAR_BUILT_REGRESSION` audit:** Verify M4 only uses pairs on the same `(gush, parcel, sub_parcel)` with matching `part_sold` tier, `span >= 5.0 yrs`, `t2 <= 24 mo`, similar built area, cooled end price, and zero `YEAR_BUILT_REGRESSION` flags (otherwise deactivated and weights re-normalized).",
     "* [ ] **Percentage bid-band & provenance check:** Verify bid bands derive dynamically from `bid_strategy_params` (no hardcoded `-400K`/`-200K` offsets) and `broker_verbal` claims display visible unverified badges."
    ]
   },
@@ -644,7 +644,7 @@
     "   - The subject's prior-sale period (if applicable),",
     "   - Every recent comparable transaction period (bi-monthly/monthly series table or CSV — **do not** substitute flat per-year haircuts across different months in the same calendar year),",
     "   - Exact peak period **separately for national and district** (peaks and drawdowns frequently differ between national and district series),",
-    "   - Latest published bi-monthly period (flag provisional values per CBS convention — last ~3 published values are provisional).",
+    "   - Latest published bi-monthly period. Flag as provisional the last 3 published values (approximately; follow CBS's own provisional marking).",
     "4. **Construction / Renovation Benchmarks:** Retrieve current market ranges (before VAT) relevant to the subject's region and build tier, strictly as **documented starting defaults** exposed to live sliders."
    ]
   },
@@ -706,12 +706,12 @@
     "- **Manual fallback:** Guided prompt on `https://www.govmap.gov.il` (`חלקות` layer) + cross-check on `https://www.nadlan.gov.il`.",
     "- **Future MCP/API hook:** GovMap search/parcel API (`api.govmap.gov.il`) + spatial polygon intersection against CBS municipal-boundary shapefile.",
     "### 1.2 `fetch_tax_deals`",
-    "- **Input:** `{ gush_list: number[], date_from: \"YYYY-MM-DD\", date_to: \"YYYY-MM-DD\", property_filter: \"residential_all|all_types\", role: \"primary|proxy_trend\" }`",
+    "- **Input:** `{ gush_list: number[], date_from: \"YYYY-MM-DD\", date_to: \"YYYY-MM-DD\", property_filter: \"residential_all|all_types\", source_role: \"primary|trend_proxy\" }`",
     "- **Output:** Array of raw normalized rows matching exact Tax Authority fields:",
     "  ```json",
     "  {",
     "    \"source_file\": \"\",",
-    "    \"role\": \"primary|proxy_trend\",",
+    "    \"source_role\": \"primary|trend_proxy\",",
     "    \"gush_raw\": \"\",",
     "    \"gush\": 0,",
     "    \"parcel\": 0,",
@@ -777,7 +777,7 @@
     "  }",
     "  ```",
     "- **Critical rule:** Store the **full period-by-period series** covering every comparable transaction date so M1/M2 compute exact `r_time(t_comp -> t_latest) = index(t_latest) / index(t_comp) - 1` (never flat per-year haircuts). Track national and district peaks separately.",
-    "- **Future MCP/API hook:** Direct query against CBS public price-index API (`cbs.gov.il`). Note that the latest 3 bi-monthly index publications are marked provisional by CBS.",
+    "- **Future MCP/API hook:** Direct query against CBS public price-index API (`cbs.gov.il`). Flag as provisional the last 3 published values (approximately; follow CBS's own provisional marking).",
     "### 1.6 `fetch_planning_zoning` & `fetch_tabu_extract` (Due Diligence & Rights)",
     "- **Output:**",
     "  ```json",
@@ -802,7 +802,7 @@
     "    \"lang\": \"he\",",
     "    \"dir\": \"rtl\",",
     "    \"valuation_date\": \"YYYY-MM-DD\",",
-    "    \"user_role\": \"buyer|seller|analyst\",",
+    "    \"user_role\": \"buyer|seller|market_check\",",
     "    \"currency\": \"ILS\",",
     "    \"property_category\": \"detached|duplex|condo|garden_apt|penthouse|plot\",",
     "    \"density_tier\": \"dense|moderate|sparse\",",
@@ -824,7 +824,7 @@
     "    \"effective_age_yrs\": 0,",
     "    \"renovation_year\": null,",
     "    \"renovation_desc\": \"\",",
-    "    \"renovation_provenance\": \"verified_doc|user_observed|broker_verbal|none\",",
+    "    \"renovation_provenance\": \"verified_doc|user_observed|broker_verbal|user_estimate|none\",",
     "    \"asking_price\": null,",
     "    \"prior_sale\": {",
     "      \"date\": \"YYYY-MM-DD\",",
@@ -833,7 +833,7 @@
     "    },",
     "    \"visual_notes\": [],",
     "    \"legal_risk_flags\": [",
-    "      { \"issue\": \"\", \"provenance\": \"verified_doc|user_observed|broker_verbal\", \"mitigation\": \"\" }",
+    "      { \"issue\": \"\", \"provenance\": \"verified_doc|user_observed|broker_verbal|user_estimate\", \"mitigation\": \"\" }",
     "    ]",
     "  },",
     "  \"macro_modes\": [",
@@ -861,17 +861,20 @@
     "    }",
     "  },",
     "  \"capex_items\": [",
-    "    { \"id\": \"\", \"label\": \"\", \"val\": 0, \"min\": 0, \"max\": 0, \"step\": 1000, \"checked\": true, \"ref_range\": \"\", \"provenance\": \"user_observed|user_estimate\" }",
+    "    { \"id\": \"\", \"label\": \"\", \"val\": 0, \"min\": 0, \"max\": 0, \"step\": 1000, \"checked\": true, \"ref_range\": \"\", \"provenance\": \"verified_doc|user_observed|broker_verbal|user_estimate\" }",
     "  ],",
     "  \"bid_strategy_params\": {",
-    "    \"round_step_nis\": 50000,",
+    "    \"round_step_nis\": \"50000|25000|10000\",",
     "    \"elevated_risk\": false,",
     "    \"open_low_pct\": 0.08,",
     "    \"open_high_pct\": 0.04,",
     "    \"close_low_pct\": 0.02,",
     "    \"close_high_pct\": 0.02,",
     "    \"walk_away_pct\": 0.05,",
-    "    \"cap_walk_away_at_rebuild\": true",
+    "    \"cap_walk_away_at_rebuild\": true,",
+    "    \"listing_low_pct\": 0.04,",
+    "    \"listing_high_pct\": 0.08,",
+    "    \"seller_floor_pct\": 0.05",
     "  },",
     "  \"rebuild_ceiling\": {",
     "    \"enabled\": true,",
@@ -916,6 +919,15 @@
     "  }",
     "}",
     "```",
+    "**Field rules (they restate `SKILL.md`; if the two ever differ, `SKILL.md` wins):**",
+    "- `meta.user_role`: `buyer` (default), `seller`, or `market_check` (SKILL.md Phase 0 \"general market check\").",
+    "- Provenance fields (`subject.renovation_provenance`, `legal_risk_flags[].provenance`, `capex_items[].provenance`) use the four SKILL.md tiers, so an invoice-backed CapEx quote can be `verified_doc`. `renovation_provenance` may also be `none`, meaning no renovation claim was made (not a fifth evidence tier).",
+    "- `methods[].source_kind`: `Hybrid` is the token for SKILL.md's `Hybrid (Data + Heuristic)`; display it with the full label.",
+    "- `bid_strategy_params` percentages are offsets from `netMu = μ - CapEx` (SKILL.md Phase 7):",
+    "  - Buyer opening bid `netMu × [1 - open_low_pct, 1 - open_high_pct]`: `0.08 / 0.04` for standard risk; when `elevated_risk` is true set `0.11 / 0.05` (`[0.89, 0.95]`).",
+    "  - Fair-close `netMu × [1 - close_low_pct, 1 + close_high_pct]`; walk-away `netMu × (1 + walk_away_pct)`, capped at `rebuild_ceiling.low_nis` when `cap_walk_away_at_rebuild` is true.",
+    "  - Seller (`user_role = seller`): Listing Anchor `netMu × [1 + listing_low_pct, 1 + listing_high_pct]` = `[1.04, 1.08]`, Realistic Closing Band reuses `close_*_pct` = `[0.98, 1.02]`, Minimum Floor `netMu × (1 - seller_floor_pct)` = `0.95`.",
+    "  - `round_step_nis` follows the price tier of the live `netMu`: `50000` if `netMu >= 3M ₪`, `25000` for `1.5M–3M ₪`, `10000` below `1.5M ₪`. Pick it again whenever `netMu` changes, because a CapEx edit can move the value into another tier.",
     "---"
    ]
   },
@@ -952,7 +964,7 @@
     "   * Asking Price (only if provided: `Ask - μ`, `%`, $z$-score, normal CDF percentile).",
     "   * CapEx-Adjusted Value ($\\mu - \\text{CapEx}$, delta vs. asking price).",
     "   * All-In Ask (`Ask + CapEx`, noting excluded closing/tax/permit fees).",
-    "   * Bid Strategy Summary (Opening bid, Fair-Close zone, Walk-Away ceiling — computed live via `APPRAISAL_BUNDLE.bid_strategy_params` percentage bands anchored to $\\mu - \\text{CapEx}$ and rounded to `round_step_nis`; **never** hardcoded fixed-NIS offsets! Display an elevated-risk badge when `elevated_risk === true`).",
+    "   * Bid Strategy Summary (Opening bid, Fair-Close zone, Walk-Away ceiling — computed live via `APPRAISAL_BUNDLE.bid_strategy_params` percentage bands anchored to $\\mu - \\text{CapEx}$ and rounded to the `round_step_nis` price tier of the live $\\mu - \\text{CapEx}$; **never** hardcoded fixed-NIS offsets! Display an elevated-risk badge when `elevated_risk === true`. For `meta.user_role === 'seller'`, show Listing Anchor, Realistic Closing Band and Minimum Floor instead).",
     "   * Economic Ceiling / Yield Card (`Rebuild Ceiling` for houses/plots, OR `Gross-Yield Equivalent` for apartments if available).",
     "2. **Interactive SVG Forest Plot (Mandatory Component):**",
     "   * Pure inline SVG (crisp at any DPI/PDF zoom).",
@@ -969,7 +981,7 @@
     "   * Global `Reset All` button.",
     "4. **Two Side-by-Side Summary Tables:**",
     "   * **3 Uncertainty Intervals Table** (68% / 80% / 95% computed live via Law of Total Variance + explicit caveat on heuristic $\\sigma_i$).",
-    "   * **Active Valuation Methods Table** (normalized weight, live $\\mu_i$, $\\sigma_i$, source badge `Empirical` / `Hybrid` / `Expert Heuristic`, concise formula basis).",
+    "   * **Active Valuation Methods Table** (normalized weight, live $\\mu_i$, $\\sigma_i$, source badge `Empirical` / `Hybrid (Data + Heuristic)` / `Expert Heuristic`, concise formula basis).",
     "5. **Up to 3 Responsive Chart.js Analytical Charts:**",
     "   * Chart 1: **Annual Price Trend** (bar median + line mean + optional asking-price dashed line + peak highlight; includes proxy-gush slope overlay line if `proxy_trend.enabled`).",
     "   * Chart 2: **Primary Value Driver Scatter** — for Category A/B: `Gross NIS/sqm Lot vs. Lot Area` (+ fitted power-law curve when valid, subject estimated star & ask triangle updated live). For Category C: `Price/sqm Built vs. Built Area or Year Built`.",
