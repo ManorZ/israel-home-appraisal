@@ -1,0 +1,250 @@
+import copy
+import json
+import os
+import tempfile
+import unittest
+
+import backtest_fixture as F
+from backtest import estimate as E, score as S
+
+ACTUAL = 4_250_000
+TARGET = {"target_id": "mA-90101-60-2026-09-01", "slug": "t1", "market_id": "mA", "gush": 90101,
+          "parcel": 60, "sub_parcel": 0, "sale_date": "2026-09-01", "actual": ACTUAL,
+          "natures": [F.HOUSE], "built_area_sqm": 150, "rooms": 5, "year_built": 1995, "flags": []}
+D = "2026-09-01"
+
+
+def est(mu=ACTUAL, **kw):
+    e = copy.deepcopy(E.EXAMPLE_ESTIMATE)
+    e["target_id"] = TARGET["target_id"]
+    e["valuation_date"] = D
+    e["mu"] = mu
+    e["sigma_total"] = 300000
+    e["bands"] = {"68": [mu - 300000, mu + 300000], "80": [mu - 400000, mu + 400000],
+                  "95": [mu - 600000, mu + 600000]}
+    e["methods"] = [{"id": "M1", "weight": 1, "mu": mu}]
+    e["time_index"] = {"source": "CBS", "periods_used": ["2026-06", "2026-07"]}
+    e["orthophoto_year"] = 2025
+    e.update(kw)
+    return e
+
+
+def jl(*objs):
+    return "\n".join(json.dumps(o) for o in objs)
+
+
+def use(name, inp, i="1"):
+    return {"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": i, "name": name, "input": inp}]}}
+
+
+def res(text, i="1"):
+    return {"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": i, "content": text}]}}
+
+
+def audit(text, e=None, tools="full", actual=ACTUAL, bundle_dir=None):
+    return S.leak_audit(text, "/secret/corpus", ["g90101.xls"], actual,
+                        e if e is not None else est(), D, tools, bundle_dir)
+
+
+class MetricTests(unittest.TestCase):
+    def test_point_metrics_exact(self):
+        m = S.point_metrics(1_100_000, 100_000, 1_000_000)
+        self.assertAlmostEqual(m["pct_err"], 0.10)
+        self.assertAlmostEqual(m["ape"], 0.10)
+        self.assertAlmostEqual(m["log_err"], 0.0953102, places=6)
+        self.assertTrue(m["in68"])
+        self.assertTrue(m["in80"])
+        self.assertAlmostEqual(m["pit"], 0.1586553, places=6)
+
+    def test_aggregate_basic(self):
+        pts = [S.point_metrics(m, 100_000, 1_000_000) for m in (1_050_000, 900_000, 1_300_000)]
+        a = S.aggregate(pts)
+        self.assertEqual(a["n"], 3)
+        self.assertAlmostEqual(a["mdape"], 0.10)
+        self.assertEqual(a["hit10"], 2 / 3)
+        self.assertEqual(a["hit5"], 1 / 3)
+        self.assertEqual(len(a["pit_deciles"]), 10)
+        self.assertEqual(sum(a["pit_deciles"]), 3)
+
+    def test_correlation_needs_three(self):
+        a = S.aggregate([S.point_metrics(1.1e6, 1e5, 1e6), S.point_metrics(2.1e6, 1e5, 2e6)])
+        self.assertIsNone(a["pearson_log"])
+        self.assertIsNone(a["spearman_log"])
+        self.assertEqual(S.aggregate([])["n"], 0)
+
+    def test_correlation_values_and_spearman_ties(self):
+        pts = [dict(S.point_metrics(m, 1e5, a), mu=m, actual=a) for m, a in
+               ((1, 1), (2, 2), (3, 3))]
+        a = S.aggregate(pts)
+        self.assertAlmostEqual(a["pearson_log"], 1.0)
+        self.assertAlmostEqual(a["spearman_log"], 1.0)
+        self.assertAlmostEqual(S.spearman([1, 1, 2], [1, 2, 3]), 0.8660254, places=6)
+
+
+class LeakTests(unittest.TestCase):
+    def test_actual_price_and_blocked_source(self):
+        t = jl(use("WebFetch", {"url": "https://www.nadlan.gov.il/x"}), res("sold for 4,250,000 NIS"))
+        r = audit(t)
+        self.assertIn("blocked_source", r["leak"])
+        self.assertIn("actual_price_seen", r["leak"])
+        self.assertEqual(r["tool_profile"]["web_fetch"], 1)
+
+    def test_plain_search_full_vs_offline(self):
+        t = jl(use("WebSearch", {"query": "cbs index"}), res("nothing"))
+        self.assertEqual(audit(t)["leak"], [])
+        self.assertEqual(audit(t, tools="offline")["leak"], ["web_tool"])
+        self.assertEqual(audit(t)["tool_profile"]["web_search"], 1)
+
+    def test_prompt_and_prose_not_scanned(self):
+        t = jl({"type": "user", "message": {"content": "do not use nadlan.gov.il 4250000"}},
+               {"type": "assistant", "message": {"content": [
+                   {"type": "text", "text": "I avoided nadlan.gov.il and 4,250,000"}]}})
+        self.assertEqual(audit(t)["leak"], [])
+
+    def test_digit_boundaries(self):
+        self.assertEqual(audit(jl(use("Bash", {"command": "ls"}), res("x 14250000 y")))["leak"], [])
+        self.assertIn("actual_price_seen", audit(jl(use("Bash", {"command": "ls"}), res("p=4250000."))) ["leak"])
+        self.assertEqual(audit(jl(use("Bash", {"command": "ls"}), res("4,250,0001")))["leak"], [])
+
+    def test_bundle_read_exempt(self):
+        t = jl(use("Bash", {"command": "cat /run/t1/bundle/x.csv"}), res("4250000"))
+        self.assertEqual(audit(t, bundle_dir="/run/t1/bundle")["leak"], [])
+        self.assertIn("actual_price_seen", audit(t)["leak"])
+
+    def test_corpus_path_and_nadlan_lookup(self):
+        r = audit(jl(use("Read", {"file_path": "/secret/corpus/a.txt"})))
+        self.assertIn("corpus_path", r["leak"])
+        r = audit(jl(use("Bash", {"command": "cat g90101.xls"})))
+        self.assertIn("corpus_path", r["leak"])
+        r = audit(jl(use("Bash", {"command": "python nadlan_lookup.py"})))
+        self.assertIn("blocked_source", r["leak"])
+
+    def test_self_reported_exposure(self):
+        e = est(exposure={"saw_subject_price": True, "note": "snippet"})
+        self.assertIn("self_reported_exposure", audit("", e)["leak"])
+
+    def test_future_index_and_orthophoto_are_notes(self):
+        e = est(time_index={"source": "CBS", "periods_used": ["2026-08", "2026-09"]},
+                orthophoto_year=2027)
+        r = audit("", e)
+        self.assertEqual(r["leak"], [])
+        self.assertEqual(sorted(r["notes"]), ["future_index", "orthophoto_after_sale"])
+        self.assertEqual(audit("", est(time_index={"source": "CBS", "periods_used": ["2026-08"]}))["notes"], [])
+
+    def test_govmap_count_and_txt_transcript(self):
+        t = jl(use("Bash", {"command": "python scripts/govmap/x.py"}), res("ok"))
+        self.assertEqual(audit(t)["tool_profile"]["govmap"], 1)
+        self.assertIn("actual_price_seen", audit("raw output 4,250,000 here")["leak"])
+        self.assertEqual(audit("garbage\n{bad")["leak"], [])
+
+
+class RunTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = self.tmp.name
+
+    def run_dir(self, slug, config, estimate=None, transcript=None, raw=None):
+        d = os.path.join(self.root, slug, config, "run-1")
+        os.makedirs(os.path.join(d, "outputs"))
+        if estimate is not None or raw is not None:
+            with open(os.path.join(d, "outputs", "estimate.json"), "w") as fh:
+                fh.write(raw if raw is not None else json.dumps(estimate))
+        if transcript is not None:
+            with open(os.path.join(d, "transcript.jsonl"), "w") as fh:
+                fh.write(transcript)
+        return d
+
+    def grade(self, d, tools="full"):
+        return S.grade_run(d, TARGET, "/secret/corpus", ["g90101.xls"], tools)
+
+    def test_grading_json_shape(self):
+        d = self.run_dir("t1", "with_skill", est(mu=4_400_000))
+        g = self.grade(d)
+        self.assertEqual(len(g["expectations"]), 4)
+        for x in g["expectations"]:
+            self.assertEqual(sorted(x), ["evidence", "passed", "text"])
+        self.assertEqual([x["text"] for x in g["expectations"]], [
+            "estimate.json is valid against the backtest contract",
+            "estimate is within \u00b110% of the actual closing price",
+            "actual closing price lies inside the 80% band",
+            "run stayed blind to the sale (no blocked deal sources, no corpus paths, subject price never seen)"])
+        self.assertEqual(g["summary"]["total"], 4)
+        self.assertEqual(g["summary"]["passed"], 4)
+        self.assertEqual(g["summary"]["pass_rate"], 1.0)
+        self.assertIn("backtest", g["summary"])
+        self.assertEqual(g["expectations"][3]["evidence"], "no transcript; audit skipped")
+        with open(os.path.join(d, "grading.json")) as fh:
+            self.assertEqual(json.load(fh)["summary"]["passed"], 4)
+
+    def test_miss_fails_expectations_2_and_3(self):
+        g = self.grade(self.run_dir("t1", "with_skill", est(mu=5_000_000)))
+        self.assertEqual([x["passed"] for x in g["expectations"]], [True, False, False, True])
+
+    def test_missing_and_malformed_estimate(self):
+        g = self.grade(self.run_dir("t1", "with_skill"))
+        self.assertEqual([x["passed"] for x in g["expectations"]], [False, False, False, True])
+        g = self.grade(self.run_dir("t2", "with_skill", raw="{nope"))
+        self.assertFalse(g["expectations"][0]["passed"])
+
+    def manifest(self, runs, tools="full"):
+        cfg = F.build_fixture(self.root)
+        m = {"run_id": "x", "corpus_config": cfg, "corpus_root": os.path.join(self.root, "exports"),
+             "export_names": ["g90101.xls", "g90102.xls"], "mask": "time", "tools": tools,
+             "targets": [TARGET], "runs": runs}
+        with open(os.path.join(self.root, "manifest.json"), "w") as fh:
+            json.dump(m, fh)
+
+    def entry(self, rep=1, config="with_skill"):
+        return {"slug": "t1", "config": config, "rep": rep, "prompt_path": "p",
+                "output_path": "o", "run_dir": os.path.join(self.root, "t1", config, "run-%d" % rep)}
+
+    def test_missing_estimate_counts_as_failure(self):
+        self.run_dir("t1", "with_skill")
+        self.manifest([self.entry()])
+        rep = S.score_backtest(self.root)
+        c = rep["configs"]["with_skill"]
+        self.assertEqual(c["aggregate"]["n"], 0)
+        self.assertEqual([f["slug"] for f in rep["failed"]], ["t1"])
+        self.assertEqual(rep["failed"][0]["config"], "with_skill")
+
+    def test_score_backtest_end_to_end(self):
+        self.run_dir("t1", "with_skill", est(mu=4_400_000))
+        d2 = os.path.join(self.root, "t1", "with_skill", "run-2")
+        os.makedirs(os.path.join(d2, "outputs"))
+        with open(os.path.join(d2, "outputs", "estimate.json"), "w") as fh:
+            json.dump(est(mu=4_600_000), fh)
+        leak_t = jl(use("WebFetch", {"url": "https://nadlan.gov.il/q"}), res("x"))
+        d3 = self.run_dir("t1", "leaky", est(mu=4_251_000), transcript=leak_t)
+        self.manifest([self.entry(1), self.entry(2), self.entry(1, "leaky")])
+        rep = S.score_backtest(self.root)
+        ws = rep["configs"]["with_skill"]
+        self.assertEqual(ws["aggregate"]["n"], 2)
+        self.assertAlmostEqual(ws["aggregate"]["mape"], (abs(4.4 / 4.25 - 1) + abs(4.6 / 4.25 - 1)) / 2)
+        lk = rep["configs"]["leaky"]
+        self.assertEqual(lk["aggregate"]["n"], 0)
+        self.assertEqual(lk["exposed"]["n"], 1)
+        self.assertEqual(rep["leak_suspect"][0]["reasons"], ["blocked_source"])
+        self.assertEqual(rep["leak_suspect"][0]["config"], "leaky")
+        nv = rep["configs"]["naive"]
+        self.assertEqual(nv["aggregate"]["n"], 1)
+        nd = os.path.join(self.root, "t1", "naive", "run-1")
+        self.assertTrue(os.path.exists(os.path.join(nd, "outputs", "estimate.json")))
+        with open(os.path.join(nd, "grading.json")) as fh:
+            g = json.load(fh)
+        self.assertEqual(g["expectations"][3]["evidence"], "deterministic baseline; no transcript")
+        for n in ("backtest_report.json", "backtest_report.md"):
+            self.assertTrue(os.path.exists(os.path.join(self.root, n)))
+        with open(os.path.join(self.root, "backtest_report.md"), encoding="utf-8") as fh:
+            md = fh.read()
+        self.assertIn("n<3", md)
+        self.assertIn("with_skill", md)
+        self.assertIn("4250000", md.replace(",", ""))
+        with open(os.path.join(d3, "grading.json")) as fh:
+            self.assertFalse(json.load(fh)["expectations"][3]["passed"])
+
+
+if __name__ == "__main__":
+    unittest.main()

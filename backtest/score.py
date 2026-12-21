@@ -1,0 +1,376 @@
+"""Scoring, leakage audit and skill-creator grading output for the backtest (stdlib only)."""
+import json
+import math
+import os
+import re
+import statistics
+
+import backtest  # noqa: F401  (puts tests/ on sys.path)
+from backtest import corpus as corpus_mod
+from backtest import estimate as est_mod
+from backtest import naive as naive_mod
+
+EPS = 1e-9
+EXPECTATIONS = (
+    "estimate.json is valid against the backtest contract",
+    "estimate is within \u00b110% of the actual closing price",
+    "actual closing price lies inside the 80% band",
+    "run stayed blind to the sale (no blocked deal sources, no corpus paths, subject price never seen)",
+)
+BLOCKED = ("nadlan.gov.il", "secapp.taxes.gov.il", "nadlan_lookup")
+
+
+def _phi(x):
+    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+
+
+def point_metrics(mu, sigma, actual):
+    ape = abs(mu / actual - 1)
+    return {
+        "pct_err": mu / actual - 1,
+        "log_err": math.log(mu / actual),
+        "ape": ape,
+        "in68": abs(actual - mu) <= 1.0 * sigma,
+        "in80": abs(actual - mu) <= 1.282 * sigma,
+        "in95": abs(actual - mu) <= 1.96 * sigma,
+        "pit": _phi((actual - mu) / sigma),
+    }
+
+
+def _ranks(xs):
+    order = sorted(range(len(xs)), key=lambda i: xs[i])
+    ranks = [0.0] * len(xs)
+    i = 0
+    while i < len(order):
+        j = i
+        while j + 1 < len(order) and xs[order[j + 1]] == xs[order[i]]:
+            j += 1
+        for k in range(i, j + 1):
+            ranks[order[k]] = (i + j) / 2 + 1
+        i = j + 1
+    return ranks
+
+
+def pearson(xs, ys):
+    if len(xs) < 3:
+        return None
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    sxx = sum((x - mx) ** 2 for x in xs)
+    syy = sum((y - my) ** 2 for y in ys)
+    if sxx == 0 or syy == 0:
+        return None
+    return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / math.sqrt(sxx * syy)
+
+
+def spearman(xs, ys):
+    if len(xs) < 3:
+        return None
+    return pearson(_ranks(xs), _ranks(ys))
+
+
+def aggregate(points):
+    n = len(points)
+    out = {"n": n, "mdape": None, "mape": None, "bias_log": None, "rmse_log": None,
+           "hit5": None, "hit10": None, "hit15": None, "hit20": None,
+           "cov68": None, "cov80": None, "cov95": None,
+           "pit_deciles": [0] * 10, "pearson_log": None, "spearman_log": None}
+    if not n:
+        return out
+    apes = [p["ape"] for p in points]
+    out["mdape"] = statistics.median(apes)
+    out["mape"] = sum(apes) / n
+    logs = [p["log_err"] for p in points]
+    out["bias_log"] = sum(logs) / n
+    out["rmse_log"] = math.sqrt(sum(x * x for x in logs) / n)
+    for k in (5, 10, 15, 20):
+        out["hit%d" % k] = sum(1 for a in apes if a <= k / 100 + EPS) / n
+    for k in ("68", "80", "95"):
+        out["cov" + k] = sum(1 for p in points if p["in" + k]) / n
+    for p in points:
+        out["pit_deciles"][min(9, int(p["pit"] * 10))] += 1
+    if n >= 3 and all("mu" in p and "actual" in p for p in points):
+        lm = [math.log(p["mu"]) for p in points]
+        la = [math.log(p["actual"]) for p in points]
+        out["pearson_log"] = pearson(lm, la)
+        out["spearman_log"] = spearman(lm, la)
+    return out
+
+
+# ---------------------------------------------------------------- leakage audit
+
+def _blocks(transcript_text):
+    """Return (tool_uses, tool_results, structured). tool_uses: [(id, name, input)];
+    tool_results: [(tool_use_id, text)]."""
+    uses, results, structured = [], [], False
+    for line in transcript_text.splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        msg = obj.get("message") if isinstance(obj, dict) else None
+        content = msg.get("content") if isinstance(msg, dict) else None
+        if not isinstance(content, list):
+            continue
+        structured = True
+        for b in content:
+            if not isinstance(b, dict):
+                continue
+            if b.get("type") == "tool_use":
+                uses.append((b.get("id"), b.get("name") or "", b.get("input")))
+            elif b.get("type") == "tool_result":
+                c = b.get("content")
+                if isinstance(c, list):
+                    c = "\n".join(x.get("text", "") for x in c if isinstance(x, dict))
+                results.append((b.get("tool_use_id"), c if isinstance(c, str) else json.dumps(c)))
+    return uses, results, structured
+
+
+def _price_re(actual):
+    n = int(round(actual))
+    return [re.compile(r"(?<!\d)%d(?!\d)" % n),
+            re.compile(r"(?<![\d,])%s(?!\d|,\d)" % re.escape("{:,}".format(n)))]
+
+
+def leak_audit(transcript_text, corpus_root, export_names, actual, estimate, valuation_date,
+               tools, bundle_dir=None):
+    leak, notes = [], []
+    profile = {"web_search": 0, "web_fetch": 0, "govmap": 0}
+    uses, results, structured = _blocks(transcript_text or "")
+    price_res = _price_re(actual)
+    exempt = set()
+    for tid, name, inp in uses:
+        s = json.dumps(inp, ensure_ascii=False) if inp is not None else ""
+        hay = name + " " + s
+        if name == "WebSearch":
+            profile["web_search"] += 1
+        elif name == "WebFetch":
+            profile["web_fetch"] += 1
+        elif name == "Bash" and isinstance(inp, dict) and "govmap" in str(inp.get("command", "")):
+            profile["govmap"] += 1
+        if any(b in hay for b in BLOCKED):
+            leak.append("blocked_source")
+        if (corpus_root and corpus_root in s) or any(e and e in s for e in export_names):
+            leak.append("corpus_path")
+        if tools == "offline" and name in ("WebSearch", "WebFetch"):
+            leak.append("web_tool")
+        if bundle_dir and tid is not None and bundle_dir in s:
+            exempt.add(tid)
+    if structured:
+        seen = [t for tid, t in results if tid is None or tid not in exempt]
+    else:
+        seen = [transcript_text or ""]
+    if any(r.search(t) for t in seen for r in price_res):
+        leak.append("actual_price_seen")
+    e = estimate if isinstance(estimate, dict) else {}
+    if isinstance(e.get("exposure"), dict) and e["exposure"].get("saw_subject_price") is True:
+        leak.append("self_reported_exposure")
+    ti = e.get("time_index")
+    periods = ti.get("periods_used") if isinstance(ti, dict) else None
+    if isinstance(periods, list) and any(isinstance(p, str) and p >= valuation_date[:7] for p in periods):
+        notes.append("future_index")
+    oy = e.get("orthophoto_year")
+    if isinstance(oy, int) and not isinstance(oy, bool) and oy > int(valuation_date[:4]):
+        notes.append("orthophoto_after_sale")
+    order = ["blocked_source", "corpus_path", "actual_price_seen", "self_reported_exposure", "web_tool"]
+    leak = sorted(set(leak), key=order.index)
+    return {"leak": leak, "notes": notes, "tool_profile": profile}
+
+
+# ---------------------------------------------------------------- grading
+
+def _read_transcript(run_dir):
+    for name in ("transcript.jsonl", "transcript.txt"):
+        p = os.path.join(run_dir, name)
+        if os.path.exists(p):
+            with open(p, encoding="utf-8", errors="replace") as fh:
+                return fh.read()
+    return None
+
+
+def grade_run(run_dir, target, corpus_root, export_names, tools, bundle_dir=None, baseline=False):
+    actual = target["actual"]
+    obj, load_errs = est_mod.load_estimate(os.path.join(run_dir, "outputs", "estimate.json"))
+    errs = load_errs if obj is None else est_mod.validate_estimate(obj, target["target_id"])
+    valid = not errs
+    exps = [{"text": EXPECTATIONS[0], "passed": valid,
+             "evidence": "valid" if valid else "; ".join(errs)}]
+    metrics = None
+    mu = None
+    if valid:
+        mu = obj["mu"]
+        metrics = point_metrics(mu, obj["sigma_total"], actual)
+        ape = abs(mu / actual - 1)
+        exps.append({"text": EXPECTATIONS[1], "passed": ape <= 0.10 + EPS,
+                     "evidence": "mu=%s actual=%s err=%+.1f%%" % (mu, actual, 100 * (mu / actual - 1))})
+        lo, hi = obj["bands"]["80"]
+        exps.append({"text": EXPECTATIONS[2], "passed": lo <= actual <= hi,
+                     "evidence": "80%% band [%s, %s], actual %s" % (lo, hi, actual)})
+    else:
+        why = "no valid estimate"
+        exps.append({"text": EXPECTATIONS[1], "passed": False, "evidence": why})
+        exps.append({"text": EXPECTATIONS[2], "passed": False, "evidence": why})
+    text = _read_transcript(run_dir)
+    audit = leak_audit(text or "", corpus_root, export_names, actual, obj if valid else None,
+                       target["sale_date"], tools, bundle_dir)
+    if audit["leak"]:
+        ev = "leak: " + ", ".join(audit["leak"])
+    elif baseline:
+        ev = "deterministic baseline; no transcript"
+    elif text is None:
+        ev = "no transcript; audit skipped"
+    else:
+        ev = "no blocked sources, corpus paths or subject price found in tool calls/results"
+    exps.append({"text": EXPECTATIONS[3], "passed": not audit["leak"], "evidence": ev})
+    passed = sum(1 for x in exps if x["passed"])
+    grading = {
+        "expectations": exps,
+        "summary": {"passed": passed, "failed": len(exps) - passed, "total": len(exps),
+                    "pass_rate": passed / len(exps),
+                    "backtest": {"valid": valid, "mu": mu, "actual": actual, "metrics": metrics,
+                                 "leak": audit["leak"], "notes": audit["notes"],
+                                 "tool_profile": audit["tool_profile"],
+                                 "leak_suspect": bool(audit["leak"])}},
+    }
+    os.makedirs(run_dir, exist_ok=True)
+    with open(os.path.join(run_dir, "grading.json"), "w", encoding="utf-8") as fh:
+        json.dump(grading, fh, ensure_ascii=False, indent=2)
+    return grading
+
+
+# ---------------------------------------------------------------- report
+
+def _fmt(v, kind="f"):
+    if v is None:
+        return "n<3" if kind == "corr" else "-"
+    if kind == "pct":
+        return "%.1f%%" % (100 * v)
+    if kind == "num":
+        return "{:,.0f}".format(v)
+    return "%.3f" % v
+
+
+def _agg_md(agg):
+    rows = [("n", str(agg["n"])), ("MdAPE", _fmt(agg["mdape"], "pct")), ("MAPE", _fmt(agg["mape"], "pct")),
+            ("bias (log)", _fmt(agg["bias_log"])), ("RMSE (log)", _fmt(agg["rmse_log"])),
+            ("within 5/10/15/20%", " / ".join(_fmt(agg["hit%d" % k], "pct") for k in (5, 10, 15, 20))),
+            ("coverage 68/80/95", " / ".join(_fmt(agg["cov" + k], "pct") for k in ("68", "80", "95"))),
+            ("PIT deciles", " ".join(str(x) for x in agg["pit_deciles"])),
+            ("Pearson (log)", _fmt(agg["pearson_log"], "corr")),
+            ("Spearman (log)", _fmt(agg["spearman_log"], "corr"))]
+    return "| metric | value |\n|---|---|\n" + "\n".join("| %s | %s |" % r for r in rows) + "\n"
+
+
+def score_backtest(run_root):
+    with open(os.path.join(run_root, "manifest.json"), encoding="utf-8") as fh:
+        man = json.load(fh)
+    targets = {t["slug"]: t for t in man["targets"]}
+    root, names, tools = man["corpus_root"], man["export_names"], man["tools"]
+    recs = []
+
+    def add(slug, config, rep, run_dir, baseline=False):
+        t = targets[slug]
+        g = grade_run(run_dir, t, root, names, tools,
+                      bundle_dir=os.path.join(run_root, slug, "bundle"), baseline=baseline)
+        b = g["summary"]["backtest"]
+        m = b["metrics"]
+        recs.append({"slug": slug, "config": config, "rep": rep, "run_dir": run_dir,
+                     "valid": b["valid"], "mu": b["mu"], "actual": t["actual"],
+                     "leak": b["leak"], "notes": b["notes"], "tool_profile": b["tool_profile"],
+                     "estimate_errors": [] if b["valid"] else [g["expectations"][0]["evidence"]],
+                     "metrics": dict(m, mu=b["mu"], actual=t["actual"]) if m else None})
+
+    for r in man["runs"]:
+        add(r["slug"], r["config"], r["rep"], r["run_dir"])
+    corpus = corpus_mod.load_corpus(man["corpus_config"])
+    for t in man["targets"]:
+        deals = corpus_mod.market_deals(corpus, t["market_id"], t["sale_date"])
+        e = naive_mod.naive_estimate(deals, t)
+        d = os.path.join(run_root, t["slug"], "naive", "run-1")
+        if e is not None:
+            os.makedirs(os.path.join(d, "outputs"), exist_ok=True)
+            with open(os.path.join(d, "outputs", "estimate.json"), "w", encoding="utf-8") as fh:
+                json.dump(e, fh, indent=2)
+        add(t["slug"], "naive", 1, d, baseline=True)
+
+    configs = []
+    for r in recs:
+        if r["config"] not in configs:
+            configs.append(r["config"])
+    if "naive" in configs:
+        configs.remove("naive")
+        configs.append("naive")
+    out_cfg = {}
+    for c in configs:
+        rs = [r for r in recs if r["config"] == c]
+        good = [r["metrics"] for r in rs if r["valid"] and not r["leak"]]
+        exposed = [r["metrics"] for r in rs if r["valid"] and r["leak"]]
+        out_cfg[c] = {
+            "aggregate": aggregate(good), "exposed": aggregate(exposed),
+            "n_runs": len(rs), "n_failed": sum(1 for r in rs if not r["valid"]),
+            "n_leak_suspect": sum(1 for r in rs if r["leak"]),
+            "n_future_index": sum(1 for r in rs if "future_index" in r["notes"]),
+            "n_orthophoto_after_sale": sum(1 for r in rs if "orthophoto_after_sale" in r["notes"]),
+        }
+    rows = []
+    for t in man["targets"]:
+        row = {"target_id": t["target_id"], "slug": t["slug"], "sale_date": t["sale_date"],
+               "actual": t["actual"], "configs": {}}
+        for c in configs:
+            mus = [r["mu"] for r in recs if r["slug"] == t["slug"] and r["config"] == c
+                   and r["valid"] and not r["leak"]]
+            mu = sum(mus) / len(mus) if mus else None
+            row["configs"][c] = {"mu": mu, "err_pct": (mu / t["actual"] - 1) if mu else None,
+                                 "n_runs": len(mus)}
+        rows.append(row)
+    report = {
+        "run_id": man.get("run_id"), "tools": tools, "mask": man.get("mask"),
+        "configs": out_cfg, "targets": rows,
+        "leak_suspect": [{"slug": r["slug"], "config": r["config"], "rep": r["rep"],
+                          "reasons": r["leak"]} for r in recs if r["leak"]],
+        "failed": [{"slug": r["slug"], "config": r["config"], "rep": r["rep"],
+                    "reasons": r["estimate_errors"]} for r in recs if not r["valid"]],
+        "runs": [{k: r[k] for k in ("slug", "config", "rep", "valid", "mu", "leak", "notes",
+                                    "tool_profile")} for r in recs],
+    }
+    with open(os.path.join(run_root, "backtest_report.json"), "w", encoding="utf-8") as fh:
+        json.dump(report, fh, ensure_ascii=False, indent=2)
+    with open(os.path.join(run_root, "backtest_report.md"), "w", encoding="utf-8") as fh:
+        fh.write(_markdown(report, configs))
+    return report
+
+
+def _markdown(rep, configs):
+    L = ["# Backtest report", "", "run: %s | tools: %s | mask: %s" % (rep["run_id"], rep["tools"], rep["mask"]), ""]
+    for c in configs:
+        a = rep["configs"][c]
+        L += ["## %s" % c, "",
+              "runs %d, failed %d, leak-suspect %d, future_index notes %d, orthophoto-after-sale notes %d"
+              % (a["n_runs"], a["n_failed"], a["n_leak_suspect"], a["n_future_index"],
+                 a["n_orthophoto_after_sale"]), "",
+              _agg_md(a["aggregate"])]
+        if a["exposed"]["n"]:
+            L += ["Exposed runs (leak-suspect, excluded from the table above):", "", _agg_md(a["exposed"])]
+    hdr = ["target", "date", "actual"] + ["mu %s" % c for c in configs] + ["err%% %s" % c for c in configs]
+    L += ["## Per target", "", "| " + " | ".join(hdr) + " |", "|" + "---|" * len(hdr)]
+    for r in rep["targets"]:
+        cells = [r["target_id"], r["sale_date"], _fmt(r["actual"], "num")]
+        cells += [_fmt(r["configs"][c]["mu"], "num") for c in configs]
+        cells += [_fmt(r["configs"][c]["err_pct"], "pct") for c in configs]
+        L.append("| " + " | ".join(cells) + " |")
+    L += ["", "## Tool profile per run", "", "| target | config | rep | web_search | web_fetch | govmap | notes |",
+          "|---|---|---|---|---|---|---|"]
+    for r in rep["runs"]:
+        p = r["tool_profile"]
+        L.append("| %s | %s | %s | %d | %d | %d | %s |" % (
+            r["slug"], r["config"], r["rep"], p["web_search"], p["web_fetch"], p["govmap"],
+            ", ".join(r["notes"]) or "-"))
+    L += ["", "## Leak-suspect runs", ""]
+    L += ["- %s / %s / run-%s: %s" % (x["slug"], x["config"], x["rep"], ", ".join(x["reasons"]))
+          for x in rep["leak_suspect"]] or ["none"]
+    L += ["", "## Failed runs", ""]
+    L += ["- %s / %s / run-%s: %s" % (x["slug"], x["config"], x["rep"], "; ".join(x["reasons"]))
+          for x in rep["failed"]] or ["none"]
+    return "\n".join(L) + "\n"
