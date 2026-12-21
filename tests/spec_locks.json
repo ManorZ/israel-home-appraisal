@@ -294,7 +294,7 @@
     "  3. **Critical Boundary Check:** Zoom out slightly to check whether the gush(im) cover *only* the target city/village/neighborhood or **cross into a neighboring settlement**. Ask the user to list:",
     "     - All **primary gushim** (plus exact parcel-number ranges if a gush is shared with another town).",
     "     - Optional **excluded parcel ranges** (e.g., neighboring village expansion inside the same gush number, agricultural fields, commercial zones).",
-    "     - **With the bundled GovMap tool:** run one `gush:<number>` item per candidate gush. It frames the whole gush (streets + aerial) and reports the local authorities and neighbourhoods its interior falls in. A gush flagged `crosses_authority` or `needs_review` (another authority inside or at its edge) goes to the user with the frame, to set the parcel ranges; record their decision in `boundary_check`.",
+    "     - **With the bundled GovMap tool:** run one `gush:<number>` item per candidate gush. It frames the whole gush (streets + aerial, with the subject marked when it is in the same run) and reports the local authorities and neighbourhoods its interior falls in. A gush flagged `crosses_authority` or `needs_review` (another authority inside or at its edge) goes to the user with the frame, to set the parcel ranges; record their decision in `boundary_check`.",
     "  4. Cross-check `(gush, parcel, sub_parcel)` against `https://www.nadlan.gov.il` to verify unit metadata (never trust street address alone—always match parcel ID + at least two physical traits such as built area, year built, or room count).",
     "- **Address ↔ parcel consistency check (`ADDRESS_PARCEL_MISMATCH`):** Compare every identifier you have for the subject: the address the user gives, the number physically on the house (with its letter suffix, e.g. `12` vs `12א`), any `(gush, parcel)` or GovMap card the user pasted, listing/broker details, and what GovMap or the registry returns for each (address → parcel, and the house-number label drawn on the parcel). When any two disagree (the address resolves to another parcel, the parcel carries another house number, a pasted card belongs to a neighbouring parcel, or several parcels are candidates), **stop and raise it explicitly**: list each identifier side by side with its source, say what differs, and ask the user which `(gush, parcel, sub_parcel)` is the subject (`[PAUSE]`). Do not settle it yourself by picking the parcel the address search returns, the GovMap label or the most plausible reading: signs on site, municipal numbering and the registry often disagree, and the wrong parcel changes the lot area, the comps and every number downstream. Record the user's answer with its provenance (`user_observed` for a site visit, `verified_doc` for a Tabu extract), and keep the mismatch as a forensic finding plus a due-diligence item (confirm the registered address against the `נסח טאבו` and the contract).",
     "**Gate 1:** Never proceed until `(gush, parcel, sub_parcel)` is confirmed uniquely and shared-gush boundaries are documented. Any `ADDRESS_PARCEL_MISMATCH` must be resolved by the user, not by inference, before Gate 1 passes.",
@@ -1188,7 +1188,7 @@
    "expected": [
     "**Core rule:** GovMap images are evidence, not facts. A label or a roof outline can suggest how many homes stand on a parcel and what they have, but it never settles the subject's dwelling count or how a shared parcel is split. When the evidence and the user disagree, ask the user. The registry (`נסח טאבו`, `הסכם שיתוף`) is the only source for the split.",
     "| **Number of homes** | Count *repeated, independent* elements: roof sections (a colour/material break, a parapet or ridge along the middle), rear balconies, pergolas, carport/parking roofs, entrances and front paths, driveways, fences or hedges splitting the yard, solar water heaters, AC unit groups | Dwelling count (`בודד` / `דו` / row). **Two or more different cue types that repeat in mirror image** are evidence of two homes. One label alone never decides it. |",
-    "- Trees, shadows and pergolas hide outlines. A selection highlight tints colours, so do not read pool colour inside a tinted selection.",
+    "- Trees, shadows and pergolas hide outlines. A selection highlight tints colours, so do not read pool colour inside a tinted selection (the bundled tool hides it for its aerial frames).",
     "   - Hold the subject's lot share pending the answer. Do not take the label count as the answer, and do not halve the lot just because the user said duplex.",
     "The tool samples a grid of points and counts only *interior* points (where the target gush is the only gush at the click). An authority seen only at the edge is listed in `authorities_at_edges_only` and sets `needs_review`, not `crosses_authority`. The authority layer is not fully statutory, so the frame and the counts are evidence for the user's decision, never the decision itself."
    ]
@@ -1257,7 +1257,8 @@
     "| **Location** | Corner, arterial road, open field edge | Location adjustments and DD |",
     "**Image pitfalls:**",
     "- Orthophotos are not dated in the card: the image may predate an extension or a demolition. GovMap shows the photo vintage while the aerial basemap is on (`<year> אופק צילומי אוויר`); the bundled tool records it as `orthophoto_year`. Compare it with the sale dates of the comps.",
-    "- Trees, shadows and pergolas hide outlines. A selection highlight tints colours, so do not read pool colour inside a tinted selection.",
+    "- Trees, shadows and pergolas hide outlines. A selection highlight tints colours, so do not read pool colour inside a tinted selection (the bundled tool hides it for its aerial frames).",
+    "- GovMap's aerial imagery stops at zoom 20 (about 0.15 m/px). Read small cues on the tool's `aerial_detail` crop; an enlarged crop is easier to read but holds no more detail, so a cue too small to resolve stays a question for the user.",
     "- An automatic colour test (for example a blue-blob area threshold) is a cue to look again, not a finding. Confirm each hit, and each \"none\" on a high-value comp, by eye.",
     "## 4. Dwelling count and lot share of the subject",
     "1. List every dwelling-count source side by side:",
@@ -1288,7 +1289,7 @@
     "- A comp with a pool, a large outbuilding or visible post-sale construction that the subject lacks (or the reverse) is listed as an unadjusted amenity difference. Adjust for it only with an evidence-based coefficient. State the direction of the bias either way.",
     "- A parcel whose labels show more homes than the deal implies (for example five numbers on one building, recorded as a duplex) is flagged for verification before it is used as a comp.",
     "## 6. Gush frames (Phase 1 boundary check)",
-    "A gush frame shows the whole gush:",
+    "A gush frame shows the whole gush (the subject and any other marked parcel appear as red markers):",
     "- highlighted polygon: the gush;",
     "- brown lines: local-authority boundaries (`רשויות מקומיות`);",
     "- blue lines: neighbourhoods (`שכונות`);",

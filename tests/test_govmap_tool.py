@@ -68,6 +68,11 @@ class GovmapToolHelpers(unittest.TestCase):
         self.assertFalse(self.t.is_pool_colour(120, 120, 110))    # grey roof
         self.assertFalse(self.t.is_pool_colour(60, 140, 120))     # lawn
         self.assertFalse(self.t.is_pool_colour(20, 120, 250))     # bright-blue parcel line (b >= 235)
+        # untinted frames (selection highlight hidden): sampled pool water vs lawn, roof, road, label
+        for px in [(178, 211, 204), (131, 159, 170), (133, 177, 180)]:
+            self.assertTrue(self.t.is_pool_colour(*px), px)
+        for px in [(91, 100, 69), (155, 155, 148), (167, 159, 146), (64, 75, 58), (169, 189, 251)]:
+            self.assertFalse(self.t.is_pool_colour(*px), px)
 
     def test_pool_verdict_thresholds(self):
         v = self.t.pool_verdict
@@ -91,6 +96,8 @@ class GovmapToolHelpers(unittest.TestCase):
         self.assertEqual(pa(["out.json", "--visual", "vis", "1/2", "addr:a 3 b"]),
                          ("lookup", "out.json", ["1/2", "addr:a 3 b"], "vis"))
         self.assertEqual(pa(["out.json", "1/2", "--visual"])[0], "help")    # --visual without DIR
+        self.assertEqual(pa(["out.json", "--mark", "10/2", "gush:10"]), ("lookup", "out.json", ["gush:10", "mark:10/2"], None))
+        self.assertEqual(pa(["out.json", "--mark", "x", "gush:10"])[0], "help")   # --mark needs GUSH/PARCEL
 
     def test_address_candidates_merge_and_dedupe(self):
         r1 = {"results": [{"type": "street", "text": "s"}], "suggestions": []}
@@ -147,6 +154,16 @@ class GovmapToolHelpers(unittest.TestCase):
             with open(path, "w") as fh:
                 json.dump([{"query": "gush:100", "visual": {"panel": "x.png", "gush_box_px": [0, 0, 1, 1]}}], fh)
             self.t.rescore(path)          # must not try to open images for gush entries
+
+    def test_ortho_layer_year(self):
+        self.assertEqual(self.t.parse_ortho_layer_year(["21", "15", "ortho_2026"]), 2026)
+        self.assertIsNone(self.t.parse_ortho_layer_year(["21", "orthophoto", ""]))
+
+    def test_detail_clip_margin_and_bounds(self):
+        c = self.t.detail_clip((100, 200), (300, 400), margin=0.1, bounds=(0, 82, 1028, 900))
+        self.assertEqual(c, {"x": 72.0, "y": 172.0, "width": 256.0, "height": 256.0})
+        edge = self.t.detail_clip((0, 90), (500, 600), margin=0.5, bounds=(0, 82, 1028, 900))
+        self.assertEqual((edge["x"], edge["y"]), (0, 82))      # clamped to the visible map area
 
 
 if __name__ == "__main__":

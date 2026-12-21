@@ -62,21 +62,30 @@ def block_card(cards, parcel):
 
 
 USAGE = """usage:
-  govmap_parcels.py OUT.json [--visual DIR] ITEM [ITEM ...]
+  govmap_parcels.py OUT.json [--visual DIR] [--mark GUSH/PARCEL ...] ITEM [ITEM ...]
   govmap_parcels.py --rescore OUT.json
 ITEM: GUSH/PARCEL (e.g. 12345/67), "addr:<street> <number> <official town name>",
       or "gush:GUSH" (whole-gush boundary check: local authorities and neighbourhoods inside it)
+--mark GUSH/PARCEL (repeatable): draw that parcel on the gush frames. Parcels found by other items in the
+      same run are marked on their gush's frame automatically (gush items run after the other items).
 """
 
 
 def parse_args(argv):
-    """-> ('rescore', path, [], None) | ('lookup', out, items, visual_dir) | ('help', None, [], None)."""
+    """-> ('rescore', path, [], None) | ('lookup', out, items, visual_dir) | ('help', None, [], None).
+
+    --mark values are returned inside items as 'mark:GUSH/PARCEL' entries (main() splits them out)."""
     a = list(argv)
     if not a or a[0] in ('-h', '--help'):
         return ('help', None, [], None)
     if a[0] == '--rescore':
         if len(a) != 2: return ('help', None, [], None)
         return ('rescore', a[1], [], None)
+    marks = []
+    while '--mark' in a:
+        i = a.index('--mark')
+        if i + 1 >= len(a) or not re.fullmatch(r'\d+/\d+', a[i + 1]): return ('help', None, [], None)
+        marks.append('mark:' + a[i + 1]); del a[i:i + 2]
     vdir = None
     if '--visual' in a:
         i = a.index('--visual')
@@ -84,7 +93,7 @@ def parse_args(argv):
         vdir = a[i + 1]; del a[i:i + 2]
     if len(a) < 2 or not a[0].endswith('.json') or any(x.startswith('-') for x in a):
         return ('help', None, [], None)
-    return ('lookup', a[0], a[1:], vdir)
+    return ('lookup', a[0], a[1:] + marks, vdir)
 
 
 def load_font(size=16):
@@ -218,6 +227,26 @@ async def set_basemap(pg, name):
         await pg.keyboard.press('Escape'); await pg.wait_for_timeout(500)
 
 
+async def set_highlight(pg, visible):
+    """Show/hide GovMap's selection highlight (the unnamed top vector layer that tints the selected parcel or gush)."""
+    return await pg.evaluate("""(v) => { let n = 0; window.__olMap.getLayers().getArray().forEach(l => {
+        if (l.getZIndex() === 999 && !l.get('name') && l.getSource && l.getSource()) { l.setVisible(v); n++; } }); return n; }""", visible)
+
+
+async def ortho_layer_year(pg):
+    """Year of the aerial basemap from its layer name (e.g. 'ortho_2026'), or None."""
+    names = await pg.evaluate("() => window.__olMap.getLayers().getArray().map(l => String(l.get('name') || ''))")
+    return parse_ortho_layer_year(names)
+
+
+def parse_ortho_layer_year(names):
+    for n in names or []:
+        m = re.match(r'ortho_(\d{4})$', n or '')
+        if m:
+            return int(m.group(1))
+    return None
+
+
 async def orthophoto_label(pg):
     """The aerial-photo vintage GovMap shows while the aerial basemap is on (e.g. '2026 אופק צילומי אוויר')."""
     try:
@@ -239,8 +268,16 @@ async def settle(pg, ms=3500):
 
 
 def is_pool_colour(r, g, b):
-    """Water in GovMap orthophotos (deep or pale blue-cyan), excluding the bright-blue parcel lines/labels."""
-    return b > r + 45 and g > r + 25 and 15 <= b - g <= 90 and b < 235 and g > 90
+    """Pool water in GovMap orthophotos, excluding the bright-blue parcel lines and labels (b >= 235).
+
+    Two looks: untinted frames (the tool hides the selection highlight) show pale cyan water, where green and
+    blue are both well above red and close to each other; frames under the blue selection tint (older captures)
+    show water bluer than green."""
+    if b >= 235 or g <= 90:
+        return False
+    untinted = g > r + 20 and b > r + 20 and -15 <= b - g <= 40 and g > 120
+    tinted = b > r + 45 and g > r + 25 and 15 <= b - g <= 90
+    return untinted or tinted
 
 
 def largest_pool_blob(im, box):
@@ -264,6 +301,39 @@ def pool_verdict(m2):
     return 'pool' if m2 >= 8.0 else 'check' if m2 >= 3.0 else 'none'
 
 
+DETAIL_ZOOM = 20          # GovMap's maximum aerial zoom (about 0.15 m/px); closer zooms only enlarge the same pixels
+DETAIL_MARGIN = 0.12      # crop margin around the parcel box, as a share of its size
+DETAIL_MIN_WIDTH = 1100   # the detail crop is enlarged (Lanczos) to at least this width for reading small cues
+
+
+def detail_clip(c0, c1, margin=DETAIL_MARGIN, bounds=None):
+    """Clip rectangle (page px) around a parcel box given its top-left c0 and bottom-right c1 pixels."""
+    bounds = bounds or MAP_BOX
+    bw, bh = c1[0] - c0[0], c1[1] - c0[1]
+    x0 = max(bounds[0], c0[0] - margin * bw - 8); y0 = max(bounds[1], c0[1] - margin * bh - 8)
+    x1 = min(bounds[2], c1[0] + margin * bw + 8); y1 = min(bounds[3], c1[1] + margin * bh + 8)
+    return dict(x=x0, y=y0, width=max(1, x1 - x0), height=max(1, y1 - y0))
+
+
+async def capture_detail(pg, bbox, path):
+    """Tight aerial crop of the parcel at the native maximum zoom, enlarged for reading (no new detail is invented)."""
+    from PIL import Image
+    view = await pg.evaluate("() => { const v = window.__olMap.getView(); return [v.getCenter(), v.getZoom()]; }")
+    c = [(bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2]
+    await pg.evaluate("([c, z]) => { const v = window.__olMap.getView(); v.setCenter(c); v.setZoom(z); }", [c, DETAIL_ZOOM])
+    await settle(pg, 3500)
+    c0 = await pixel_of(pg, (bbox[0], bbox[3])); c1 = await pixel_of(pg, (bbox[2], bbox[1]))
+    await pg.screenshot(path=path, clip=detail_clip(c0, c1))
+    im = Image.open(path).convert('RGB')
+    if im.width < DETAIL_MIN_WIDTH:
+        k = DETAIL_MIN_WIDTH / im.width
+        im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
+        im.save(path)
+    await pg.evaluate("([c, z]) => { const v = window.__olMap.getView(); v.setCenter(c); v.setZoom(z); }", view)
+    await settle(pg, 2500)
+    return path
+
+
 async def capture_visual(pg, gp, bbox, outdir):
     """Fit view to bbox, screenshot streets + aerial frames of the same area, compose a panel."""
     from PIL import Image, ImageDraw, ImageFont
@@ -283,11 +353,14 @@ async def capture_visual(pg, gp, bbox, outdir):
     f_st, f_ae = os.path.join(outdir, f'{g}_{p}_streets.png'), os.path.join(outdir, f'{g}_{p}_aerial.png')
     await pg.screenshot(path=f_st, clip=clip)
     await set_basemap(pg, 'תצלום אויר'); await settle(pg, 4500)
+    await set_highlight(pg, False); await settle(pg, 1200)     # true colours: no selection tint over the parcel
     await pg.screenshot(path=f_ae, clip=clip)
-    ortho_year = await orthophoto_label(pg)
+    f_detail = await capture_detail(pg, bbox, os.path.join(outdir, f'{g}_{p}_aerial_detail.png'))
+    ortho_year = await ortho_layer_year(pg) or await orthophoto_label(pg)
     if ortho_year is None:          # GovMap hides the photo-vintage label at the closest zooms: read it zoomed out
         await pg.evaluate("() => window.__olMap.getView().setZoom(17)"); await settle(pg, 2500)
         ortho_year = await orthophoto_label(pg)
+    await set_highlight(pg, True)
     await set_basemap(pg, 'רחובות ומבנים')
 
     st, ae = Image.open(f_st).convert('RGB'), Image.open(f_ae).convert('RGB')
@@ -305,7 +378,8 @@ async def capture_visual(pg, gp, bbox, outdir):
                    f'left: streets + house numbers   right: aerial   yellow = parcel bounding box', fill='black', font=font)
     f_panel = os.path.join(outdir, f'{g}_{p}_panel.png'); panel.save(f_panel)
     return dict(panel=f_panel, streets=f_st, aerial=f_ae, m_per_px=round(m_per_px, 4), parcel_box_px=[round(v) for v in box],
-                pool_like_m2=round(pool_m2, 1), pool_cue=pool_verdict(pool_m2), orthophoto_year=ortho_year)
+                pool_like_m2=round(pool_m2, 1), pool_cue=pool_verdict(pool_m2), orthophoto_year=ortho_year,
+                aerial_detail=f_detail)
 
 
 async def lookup(pg, item, visual_dir):
@@ -364,9 +438,23 @@ async def lookup(pg, item, visual_dir):
     return out
 
 
-async def gush_lookup(pg, gush, visual_dir, n=5):
-    """Phase 1 boundary check for one gush: which local authorities / neighbourhoods lie inside it."""
+async def gush_lookup(pg, gush, visual_dir, n=5, marks=()):
+    """Phase 1 boundary check for one gush: which local authorities / neighbourhoods lie inside it.
+
+    marks: [(label, xy or None)] parcels to mark on the frame; entries without a point are looked up by a
+    parcel search first (label must be "GUSH/PARCEL")."""
     out = {'query': f'gush:{gush}'}
+    resolved = []
+    for label, xy in marks:
+        if xy is None and visual_dir:
+            g, p = label.split('/')
+            hit, _ = await search(pg, f'גוש {g} חלקה {p}'); await pg.wait_for_timeout(2500)
+            xy = parse_point(hit.get('shape')) if hit and hit.get('type') == 'parcel' else None
+            if xy is None:
+                out.setdefault('mark_errors', []).append(f'{label}: parcel not found')
+                continue
+        if xy is not None:
+            resolved.append((label, xy))
     extent = []
 
     async def grab_extent(r):
@@ -388,7 +476,7 @@ async def gush_lookup(pg, gush, visual_dir, n=5):
     await pg.evaluate("([e, pad]) => window.__olMap.getView().fit(e, {padding: pad})", [bbox, pad])
     await settle(pg, 3000)
     if visual_dir:
-        out['visual'] = await capture_gush_frames(pg, gush, bbox, visual_dir)
+        out['visual'] = await capture_gush_frames(pg, gush, bbox, visual_dir, resolved)
     samples, block = [], None
     for xy in grid_points(bbox, n):
         p = await pixel_of(pg, xy)
@@ -412,33 +500,55 @@ async def gush_lookup(pg, gush, visual_dir, n=5):
     return out
 
 
-async def capture_gush_frames(pg, gush, bbox, outdir):
-    """Streets (with authority + neighbourhood boundaries) and aerial frames of the fitted gush view, side by side."""
+async def capture_gush_frames(pg, gush, bbox, outdir, marks=()):
+    """Streets (with authority + neighbourhood boundaries) and aerial frames of the fitted gush view, side by side.
+
+    marks: [(label, (x, y) EPSG:3857)] drawn as red markers on both frames (e.g. the subject parcel)."""
     from PIL import Image, ImageDraw
     clip = dict(x=MAP_BOX[0], y=MAP_BOX[1], width=MAP_BOX[2] - MAP_BOX[0], height=MAP_BOX[3] - MAP_BOX[1])
     f_st, f_ae = os.path.join(outdir, f'gush_{gush}_streets.png'), os.path.join(outdir, f'gush_{gush}_aerial.png')
     await pg.screenshot(path=f_st, clip=clip)
     await set_basemap(pg, 'תצלום אויר'); await settle(pg, 4500)
     await pg.screenshot(path=f_ae, clip=clip)
-    ortho_year = await orthophoto_label(pg)
+    ortho_year = await ortho_layer_year(pg) or await orthophoto_label(pg)
     await set_basemap(pg, 'רחובות ומבנים'); await settle(pg, 1500)
     c0 = await pixel_of(pg, (bbox[0], bbox[3])); c1 = await pixel_of(pg, (bbox[2], bbox[1]))
     box = (c0[0] - clip['x'], c0[1] - clip['y'], c1[0] - clip['x'], c1[1] - clip['y'])
+    placed = []
+    for label, xy in marks:
+        px = await pixel_of(pg, xy)
+        if not px:
+            continue
+        mx, my = px[0] - clip['x'], px[1] - clip['y']
+        placed.append({'label': label, 'xy_3857': list(xy), 'frame_px': [round(mx), round(my)],
+                       'in_frame': 0 <= mx < clip['width'] and 0 <= my < clip['height']})
     st, ae = Image.open(f_st).convert('RGB'), Image.open(f_ae).convert('RGB')
     panel = Image.new('RGB', (st.width + ae.width + 10, max(st.height, ae.height) + 34), 'white'); d = ImageDraw.Draw(panel)
     for i, im in enumerate((st, ae)):
         ox = i * (st.width + 10); panel.paste(im, (ox, 34))
         d.rectangle([ox + box[0], 34 + box[1], ox + box[2], 34 + box[3]], outline=(255, 200, 0), width=3)
+        for m in placed:
+            if not m['in_frame']:
+                continue
+            x, y = ox + m['frame_px'][0], 34 + m['frame_px'][1]
+            d.ellipse([x - 11, y - 11, x + 11, y + 11], outline=(230, 0, 0), width=4)
+            d.line([x - 18, y, x + 18, y], fill=(230, 0, 0), width=2); d.line([x, y - 18, x, y + 18], fill=(230, 0, 0), width=2)
+            d.text((x + 14, y - 26), m['label'], fill=(230, 0, 0), font=load_font(16))
     d.text((6, 8), f'gush {gush}: highlighted polygon = gush; brown = local-authority boundary; blue = neighbourhoods; '
-                   f'yellow = gush bounding box', fill='black', font=load_font(15))
+                   f'yellow = gush bounding box; red = marked parcel(s)', fill='black', font=load_font(15))
     f_panel = os.path.join(outdir, f'gush_{gush}_panel.png'); panel.save(f_panel)
-    return dict(panel=f_panel, streets=f_st, aerial=f_ae, gush_box_px=[round(v) for v in box], orthophoto_year=ortho_year)
+    return dict(panel=f_panel, streets=f_st, aerial=f_ae, gush_box_px=[round(v) for v in box], orthophoto_year=ortho_year,
+                marks=placed)
 
 
 async def main(outp, items, visual_dir):
     os.makedirs('shots', exist_ok=True)
     if visual_dir: os.makedirs(visual_dir, exist_ok=True)
     from playwright.async_api import async_playwright
+    marks = [m[5:] for m in items if m.startswith('mark:')]
+    items = [it for it in items if not it.startswith('mark:')]
+    items = [it for it in items if not it.startswith('gush:')] + [it for it in items if it.startswith('gush:')]
+    found = {}                                           # gush -> [(label, xy)] from parcel / address items
     res = []
     async with async_playwright() as pw:
         b = await pw.chromium.launch()
@@ -448,9 +558,16 @@ async def main(outp, items, visual_dir):
             await pg.wait_for_timeout(2500)
             try:
                 if it.startswith('gush:'):
-                    r = await gush_lookup(pg, it[5:].strip(), visual_dir)
+                    g = it[5:].strip()
+                    auto = found.get(g, [])
+                    explicit = [(m, None) for m in marks if m.split('/')[0] == g and m not in {a for a, _ in auto}]
+                    r = await gush_lookup(pg, g, visual_dir, marks=auto + explicit)
                 else:
                     r = await lookup(pg, it, visual_dir)
+                    pc, sr = r.get('parcel_card'), r.get('search_result') or {}
+                    if pc and parse_point(sr.get('shape')):
+                        found.setdefault(str(pc['מספר גוש']), []).append(
+                            (f"{pc['מספר גוש']}/{pc['חלקה']}", parse_point(sr.get('shape'))))
             except Exception as ex:
                 r = {'query': it, 'error': str(ex)[:300]}
             res.append(r)

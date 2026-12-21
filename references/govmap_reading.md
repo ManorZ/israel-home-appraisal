@@ -42,7 +42,8 @@ Frame each parcel with its boundary visible and a margin around it. Read the str
 
 **Image pitfalls:**
 - Orthophotos are not dated in the card: the image may predate an extension or a demolition. GovMap shows the photo vintage while the aerial basemap is on (`<year> אופק צילומי אוויר`); the bundled tool records it as `orthophoto_year`. Compare it with the sale dates of the comps.
-- Trees, shadows and pergolas hide outlines. A selection highlight tints colours, so do not read pool colour inside a tinted selection.
+- Trees, shadows and pergolas hide outlines. A selection highlight tints colours, so do not read pool colour inside a tinted selection (the bundled tool hides it for its aerial frames).
+- GovMap's aerial imagery stops at zoom 20 (about 0.15 m/px). Read small cues on the tool's `aerial_detail` crop; an enlarged crop is easier to read but holds no more detail, so a cue too small to resolve stays a question for the user.
 - An automatic colour test (for example a blue-blob area threshold) is a cue to look again, not a finding. Confirm each hit, and each "none" on a high-value comp, by eye.
 
 ## 4. Dwelling count and lot share of the subject
@@ -79,7 +80,7 @@ Frame each parcel with its boundary visible and a margin around it. Read the str
 
 ## 6. Gush frames (Phase 1 boundary check)
 
-A gush frame shows the whole gush:
+A gush frame shows the whole gush (the subject and any other marked parcel appear as red markers):
 - highlighted polygon: the gush;
 - brown lines: local-authority boundaries (`רשויות מקומיות`);
 - blue lines: neighbourhoods (`שכונות`);
