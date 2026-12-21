@@ -182,3 +182,14 @@ class FrontmatterAndStructure(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SkillLoaderSafety(unittest.TestCase):
+    """Claude Code substitutes $0, $1, ... in SKILL.md with the skill's invocation arguments.
+    A LaTeX span starting with a digit (e.g. `$1/SE^2$`) is silently corrupted when the skill
+    is invoked with args, so SKILL.md must not contain `$<digit>`."""
+
+    def test_no_dollar_digit_sequences_in_skill_md(self):
+        text = read_skill_file("SKILL.md")
+        hits = [m.group(0) for m in re.finditer(r".{0,20}\$\d.{0,20}", text)]
+        self.assertEqual(hits, [], "SKILL.md contains $<digit>, which the skill loader replaces with arguments")

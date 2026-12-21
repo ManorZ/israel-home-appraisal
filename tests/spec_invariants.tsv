@@ -410,7 +410,7 @@ c6_cluster_fe_equation	S	$$\ln(P_{i,t}) = \alpha_{c(i)} + \beta_1 \ln(\text{area
 c6_cluster_fe_def	S	cluster fixed effects ($\alpha_c$, one per `gush × settlement label` cluster above)	c6 cluster FE defined at gush x settlement label
 c6_merge_thin_early	S	merge thin early periods (e.g., the first year into one annual period); never merge the latest period, which defines $T$	c6 thin early periods merged, latest period never merged
 c6_robust_trim	S	drop deals with $|\text{residual}| > 3.5 \times 1.4826 \times \text{MAD}$, refit (two passes), and log the trimmed count	c6 robust residual trim 3.5 MAD, count logged
-c6_smoothing	S	precision-weighted ($1/SE^2$) mean over a centred 3-period window (2 at the ends)	c6 precision-weighted 3-period smoothing
+c6_smoothing	S	precision-weighted (inverse-variance, $\text{SE}^{-2}$) mean over a centred 3-period window (2 at the ends)	c6 precision-weighted 3-period smoothing
 c6_smoothing_why	S	so $\gamma_T$ blends the last 2 periods and a final period with few deals cannot drive $r_{\text{time}}$ alone; propagate SEs through the same weights	c6 why endpoint smoothing; SEs propagated
 c6_rtime_smoothed	S	on the smoothed curve: $r_{\text{time}}(t \rightarrow T)	c6 r_time read off the smoothed curve
 c6_refs_pointer	S	Formulas: `references/adapters_and_schema.md` §4.	c6 proxy formulas live in references

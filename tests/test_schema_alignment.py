@@ -446,7 +446,7 @@ class ProxyTrendMethodC6(unittest.TestCase):
         self.assertIn("log the trimmed count", _part_b(), "trim count logged (c6)")
 
     def test_precision_weighted_smoothing(self):
-        line = _line(S, "precision-weighted ($1/SE^2$)")
+        line = _line(S, "precision-weighted (inverse-variance, $\\text{SE}^{-2}$)")
         for part in ("centred 3-period window (2 at the ends)", "propagate SEs"):
             self.assertIn(part, line, "SKILL.md smoothing omits %r (c6)" % part)
         self.assertIn("on the smoothed curve", _part_b())
