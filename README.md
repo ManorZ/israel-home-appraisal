@@ -4,6 +4,8 @@ A reusable, evidence-based residential property appraisal and buyer offer-strate
 
 Designed with **zero hardcoded geography, tax caps, or market-level assumptions**—works across apartments, duplexes, detached houses, garden apartments, penthouses, and buildable plots in any Israeli city, town, moshav, or village.
 
+**Price backtest:** `python3 -m backtest` measures the skill against real past sales (leave-future-out); see [backtest/README.md](backtest/README.md).
+
 ---
 
 ## Repository Structure

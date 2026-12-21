@@ -1,0 +1,114 @@
+"""Sealed per-target bundles: masked exports, context, pre-answers and the agent prompt.
+
+CBS periods in context.json are strictly before the valuation date's month (the index for
+D's own month is published after D). This supersedes the plan's <=.
+"""
+import copy
+import json
+import os
+
+import backtest  # noqa: F401  (puts tests/ on sys.path)
+from backtest import corpus as C, estimate as E, mask as M
+from oracle import taxexport
+
+_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompt_template.md")
+
+TOOLS_FULL = """Tools: you have the same tools a real valuation run has. Allowed: web search, web fetch, the bundled GovMap tool scripts (`scripts/govmap/`), CBS (Central Bureau of Statistics) price indices, statutory and planning pages, construction-cost sources, and any other public source.
+Treat the valuation date ({VALUATION_DATE}) as today: use only information dated on or before it (CBS index periods, exemption caps, benchmarks). Record the CBS index periods you used in `time_index.periods_used` and the year of the aerial photo (orthophoto) you read in `orthophoto_year`.
+BLOCKED sources of transaction prices: nadlan.gov.il, `scripts/nadlan/*`, the secapp.taxes.gov.il deal search, sold-price or deal-history pages on any site, and any page that shows the subject's sale. These would reveal the subject's price and neighbours' later deals.
+If you see the subject's sale price anyway (for example in a search snippet): do not use it, set `exposure.saw_subject_price` to true with a note on where it appeared, and carry on."""
+
+TOOLS_OFFLINE = """Tools: offline mode. Use no web search, no web fetch, and no GovMap or nadlan tools. Use only the bundle and your own knowledge."""
+
+
+def _tools_rules(tools, vdate):
+    if tools == "full":
+        return TOOLS_FULL.replace("{VALUATION_DATE}", vdate)
+    if tools == "offline":
+        return TOOLS_OFFLINE
+    raise ValueError("unknown tools mode %r (expected 'full' or 'offline')" % (tools,))
+
+
+def render_prompt(bundle_dir, target, tools="full", skill_path=None, output_path=None):
+    bundle_dir = os.path.abspath(bundle_dir)
+    vdate = target["sale_date"]
+    rules = _tools_rules(tools, vdate)
+    if output_path is None:
+        output_path = os.path.join(bundle_dir, "estimate.json")
+    skill_line = ("Use the skill at %s: read its SKILL.md first and follow it." % skill_path
+                  if skill_path else "")
+    ex = copy.deepcopy(E.EXAMPLE_ESTIMATE)
+    ex["target_id"] = target["target_id"]
+    ex["valuation_date"] = vdate
+    example = json.dumps(ex, ensure_ascii=False, indent=2)
+    with open(_TEMPLATE, encoding="utf-8") as fh:
+        txt = fh.read()
+    # protect the big blocks (they contain braces/tokens) from later replaces
+    for k, v in (("{TOOLS_RULES}", rules), ("{ESTIMATE_EXAMPLE}", example)):
+        txt = txt.replace(k, "\x00" + k[1:-1] + "\x00")
+    for k, v in (("{BUNDLE_DIR}", bundle_dir), ("{SKILL_LINE}", skill_line),
+                 ("{TARGET_ID}", target["target_id"]), ("{VALUATION_DATE}", vdate),
+                 ("{OUTPUT_PATH}", output_path)):
+        txt = txt.replace(k, v)
+    txt = txt.replace("\x00TOOLS_RULES\x00", rules).replace("\x00ESTIMATE_EXAMPLE\x00", example)
+    return txt
+
+
+def _write_json(path, obj):
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(obj, fh, ensure_ascii=False, indent=2)
+
+
+def build_bundle(corpus, target, out_dir, mode="past", tools="full", skill_path=None,
+                 output_path=None, write_prompt=True):
+    """write_prompt=False (used by `prepare`) leaves no prompt.md in the bundle: the per-run
+    prompts are authoritative."""
+    _tools_rules(tools, "")  # validate early
+    out_dir = os.path.abspath(out_dir)
+    os.makedirs(os.path.join(out_dir, "exports"), exist_ok=True)
+    market = C.get_market(corpus, target["market_id"])
+    vdate = target["sale_date"]
+    masked = M.mask_rows(corpus["rows"], target, mode)
+    M.assert_no_leak(masked, target, mode)
+    scope_gushim = [int(g) for g in market["scope"]]
+    proxies = [int(g) for g in market["proxies"]]
+    for g in scope_gushim + [p for p in proxies if p not in scope_gushim]:
+        rows = [r for r in masked if r["gush"] == g]
+        with open(os.path.join(out_dir, "exports", "%d.xls" % g), "w", encoding="utf-8",
+                  newline="") as fh:
+            fh.write(taxexport.render(rows, g, g))
+
+    gp = (target["gush"], target["parcel"])
+    geo = corpus["geometry"].get(gp) or {}
+    natures = target.get("natures") or []
+    year = int(vdate[:4])
+    cbs = corpus["cbs"]
+    context = {
+        "valuation_date": vdate,
+        "subject": {
+            "gush": target["gush"], "parcel": target["parcel"],
+            "sub_parcel": target.get("sub_parcel", 0),
+            "address": corpus["addresses"].get(gp),
+            "asset_nature": " + ".join(natures),
+            "built_area_sqm": target.get("built_area_sqm"),
+            "rooms": target.get("rooms"), "year_built": target.get("year_built"),
+            "lot_sqm": geo.get("lot_sqm"), "dwellings": geo.get("dwellings"),
+        },
+        "scope": market["scope"],
+        "proxies": proxies,
+        "caps": {str(y): v for y, v in sorted(corpus["caps"].items()) if y <= year},
+        "cbs": None if cbs is None else [p for p in cbs if p["period"] < vdate[:7]],
+        "geometry": [{"gush": g, "parcel": p, "lot_sqm": v["lot_sqm"], "dwellings": v["dwellings"]}
+                     for (g, p), v in sorted(corpus["geometry"].items()) if g in scope_gushim],
+        "mask_mode": mode,
+    }
+    _write_json(os.path.join(out_dir, "context.json"), context)
+    _write_json(os.path.join(out_dir, "answers.json"), {
+        "role": "buyer", "asking_price": None, "renovations": "none known", "capex": [],
+        "gush_scope_confirmed": True, "proxies_role": "trend_proxy",
+        "dwelling_count_source": "context.geometry or registry part_sold",
+        "tools": tools, "skip_phase8": True})
+    if write_prompt:
+        with open(os.path.join(out_dir, "prompt.md"), "w", encoding="utf-8") as fh:
+            fh.write(render_prompt(out_dir, target, tools, skill_path, output_path))
+    return out_dir
