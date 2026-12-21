@@ -81,6 +81,31 @@ class GovmapToolHelpers(unittest.TestCase):
         best, total = self.t.largest_pool_blob(im, (0, 0, 25, 25))
         self.assertEqual((best, total), (24, 28))
 
+    def test_parse_args(self):
+        pa = self.t.parse_args
+        self.assertEqual(pa([])[0], "help")
+        self.assertEqual(pa(["--help"])[0], "help")
+        self.assertEqual(pa(["out.json"])[0], "help")                      # no items
+        self.assertEqual(pa(["--help", "x"])[0], "help")
+        self.assertEqual(pa(["--rescore", "out.json"]), ("rescore", "out.json", [], None))
+        self.assertEqual(pa(["out.json", "--visual", "vis", "1/2", "addr:a 3 b"]),
+                         ("lookup", "out.json", ["1/2", "addr:a 3 b"], "vis"))
+        self.assertEqual(pa(["out.json", "1/2", "--visual"])[0], "help")    # --visual without DIR
+
+    def test_address_candidates_merge_and_dedupe(self):
+        r1 = {"results": [{"type": "street", "text": "s"}], "suggestions": []}
+        r2 = {"results": [{"type": "address", "text": "a 3א", "shape": "POINT(1 2)"},
+                          {"type": "address", "text": "a 3ב", "shape": "POINT(3 4)"}],
+              "suggestions": [{"type": "address", "text": "a 3א", "shape": "POINT(1 2)"}]}
+        got = self.t.address_candidates([r1, r2, None])
+        self.assertEqual([c["text"] for c in got], ["a 3א", "a 3ב"])
+
+    def test_block_card(self):
+        parcel = {"מספר גוש": 1, "חלקה": 2, "_layer": "חלקות"}
+        block = {"מספר גוש": 1, "_layer": "גושים"}
+        self.assertIs(self.t.block_card([parcel, block], parcel), block)
+        self.assertIsNone(self.t.block_card([parcel], parcel))
+
 
 if __name__ == "__main__":
     unittest.main()

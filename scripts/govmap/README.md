@@ -27,15 +27,20 @@ Run from the working folder of the appraisal (outputs land there):
 
 | ITEM | What it does |
 |---|---|
-| `12345/67` | Parcel search → click the parcel's own search point → parcel card (`שטח רשום`, `סטטוס`) + block card. Fallback clicks; a card is accepted only if גוש and חלקה match. |
-| `addr:<street> 12א <town>` | Address search → exact address point → switches the `חלקות` layer on → click that point → the parcel card the address sits on (**address → parcel**). Also lists all `address_candidates` returned. |
+| `12345/67` | Parcel search → click the parcel's own search point → `parcel_card` (`שטח רשום`, `סטטוס`) + `block_card` (the גוש card; every card read is also in `all_cards`). Fallback clicks; a card is accepted only if גוש and חלקה match. |
+| `addr:<street> 12א <town>` | Address search → exact address point → switches the `חלקות` layer on → click that point → the parcel card the address sits on (**address → parcel**). Also lists all `address_candidates` returned. `block_card` is `null` here (only the `חלקות` layer is on); the גוש number is on the parcel card. |
 
 Address phrasing: use GovMap's official town name (the municipal name, often hyphenated) and attach
 the letter to the number (`12א`). If only a street comes back, the tool retries town-first
-(`<town> <street> 12`), which lists every letter variant (`12א`, `12ב`) with its point.
+(`<town> <street> 12`), which lists every letter variant (`12א`, `12ב`) with its point. The retry is
+recorded in `town_first_retry` (query, result type, whether it was used); `address_candidates` merges
+the address results of both searches. An empty list means GovMap has no address point for that
+number: check the label on the streets frame and ask the user.
 
 One item at a time, with pauses; the page is reloaded between items. Results are saved to `out.json`
 after every item; a screenshot per item goes to `shots/`.
+
+Run with no arguments or `--help` for the usage line.
 
 ## `--visual DIR`
 
@@ -45,7 +50,8 @@ footprints, parcel numbers) and the **`תצלום אויר`** basemap (aerial ph
 
 - `DIR/<g>_<p>_panel.png`: both frames side by side, yellow = parcel bounding box (the parcel itself is
   the blue-outlined polygon inside it; rotated parcels fill only part of the box).
-- `DIR/<g>_<p>_streets.png`, `DIR/<g>_<p>_aerial.png`: the raw frames.
+- `DIR/<g>_<p>_streets.png`, `DIR/<g>_<p>_aerial.png`: the raw frames at full resolution (open
+  these, not the panel, to read small cues such as pergolas, carports and rooftop units).
 - In `out.json` → `visual`: scale (`m_per_px`), box pixels, `pool_like_m2` and `pool_cue`
   (`pool` ≥ 8 m², `check` ≥ 3 m², else `none`) from the largest blue-water blob inside the box.
   This is a cue only: shade, tarps and blue roofs give false hits, covered pools give misses.
