@@ -66,8 +66,8 @@ class BundleTests(unittest.TestCase):
         ctx = self._ctx()
         self.assertTrue(ctx["caps"])
         self.assertTrue(all(int(y) <= 2026 for y in ctx["caps"]))
-        self.assertTrue(all(p["period"] <= "2026-09" for p in ctx["cbs"]))
-        self.assertEqual(ctx["cbs"][-1]["period"], "2026-09")
+        self.assertTrue(all(p["period"] < "2026-09" for p in ctx["cbs"]))
+        self.assertEqual(ctx["cbs"][-1]["period"], "2026-08")
         early = dict(self.target, sale_date="2024-05-01", parcel=999)
         o2 = B.build_bundle(self.corpus, early, os.path.join(self.btmp.name, "b2"))
         with open(os.path.join(o2, "context.json"), encoding="utf-8") as fh:
@@ -75,6 +75,22 @@ class BundleTests(unittest.TestCase):
         self.assertTrue(all(int(y) <= 2024 for y in c2["caps"]))
         self.assertNotIn("2025", c2["caps"])
         self.assertEqual(c2["cbs"], [])
+
+    def test_loo_bundle(self):
+        o = os.path.join(self.btmp.name, "loo")
+        B.build_bundle(self.corpus, self.target, o, mode="loo")
+        txt = "\n".join(_all_text(o).values())
+        self.assertNotIn("5480000", txt)
+        self.assertNotIn("5,480,000", txt)
+        self.assertIn("5,520,000", txt)  # later deal 90102/61 kept
+        t2 = dict(self.target, parcel=10, sale_date="2024-03-15", actual=4_950_000)
+        o2 = os.path.join(self.btmp.name, "loo2")
+        B.build_bundle(self.corpus, t2, o2, mode="loo")
+        txt2 = "\n".join(_all_text(o2).values())
+        self.assertNotIn("4,950,000", txt2)
+        prior = [r for r in self.corpus["rows"] if (r["gush"], r["parcel"]) == (90101, 10)
+                 and r["sale_date"] < "2024-03-15"][0]
+        self.assertIn("{:,}".format(int(prior["declared_consideration"])), txt2)
 
     def test_context_fields(self):
         ctx = self._ctx()

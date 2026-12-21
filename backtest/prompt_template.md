@@ -2,7 +2,7 @@ You are valuing the subject property described in `{BUNDLE_DIR}/context.json` as
 
 {SKILL_LINE}
 
-Deal data comes only from `{BUNDLE_DIR}` (the Tax Authority exports in `exports/`, and `context.json`). Do not read any other local folder.
+Deal data comes only from `{BUNDLE_DIR}` (the Tax Authority exports in `exports/`, and `context.json`). Besides the bundle, you may read only the skill folder named above (when there is one, including its scripts such as `scripts/govmap/`) and write only to the output path below. Do not read any other local folder.
 
 {TOOLS_RULES}
 

@@ -1,4 +1,8 @@
-"""Sealed per-target bundles: masked exports, context, pre-answers and the agent prompt."""
+"""Sealed per-target bundles: masked exports, context, pre-answers and the agent prompt.
+
+CBS periods in context.json are strictly before the valuation date's month (the index for
+D's own month is published after D). This supersedes the plan's <=.
+"""
 import copy
 import json
 import os
@@ -91,7 +95,7 @@ def build_bundle(corpus, target, out_dir, mode="past", tools="full", skill_path=
         "scope": market["scope"],
         "proxies": proxies,
         "caps": {str(y): v for y, v in sorted(corpus["caps"].items()) if y <= year},
-        "cbs": None if cbs is None else [p for p in cbs if p["period"] <= vdate[:7]],
+        "cbs": None if cbs is None else [p for p in cbs if p["period"] < vdate[:7]],
         "geometry": [{"gush": g, "parcel": p, "lot_sqm": v["lot_sqm"], "dwellings": v["dwellings"]}
                      for (g, p), v in sorted(corpus["geometry"].items()) if g in scope_gushim],
         "mask_mode": mode,
