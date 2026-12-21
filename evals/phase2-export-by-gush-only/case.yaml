@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: phase2-export-by-gush-only
+expected_outcome: |
+  Manual Phase 2 instructions: secapp.taxes.gov.il (מידע נדל"ן), one export file per primary gush
+  (90001 and 90002), filtered by גוש number only and never by יישוב, property type דירת מגורים with
+  all residential sub-types, a 10-15 year (or full) date window. The neighbouring-settlement parcels
+  are dropped later in Phase 4, not by a settlement filter at export time. The agent then pauses.

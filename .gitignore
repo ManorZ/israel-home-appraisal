@@ -16,3 +16,7 @@ Thumbs.db
 
 # Windows download metadata
 *:Zone.Identifier
+
+# Synthetic regression fixtures (Tax-Authority-format HTML .xls) MUST be tracked
+!tests/fixtures/**/*.xls
+!evals/**/files/*.xls

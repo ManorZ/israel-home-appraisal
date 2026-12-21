@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: lotv-uncertainty-table
+expected_outcome: |
+  Law-of-Total-Variance table: mu 3,000,000; within variance 4.15e10 (sigma_within about 203,715);
+  between variance 5.40e10 (about 232,379); sigma_total about 309,031. Naive independent SE about
+  118,533 is shown as rejected. Bands use z = 1.00/1.282/1.96 around gross mu (2.691M-3.309M,
+  2.604M-3.396M, 2.394M-3.606M). CapEx is deducted separately (netMu 2,850,000) and stays out of
+  sigma. The bands are labelled approximate credibility bands because some sigmas are heuristic.
+  Numbers reproduced by tests/test_valuation.py::LawOfTotalVariance.

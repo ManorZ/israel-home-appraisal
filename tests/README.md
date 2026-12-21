@@ -1,0 +1,62 @@
+# Regression harness for `israel-home-appraisal`
+
+Purpose: lock in the skill's **current** behaviour so that any later edit to
+`SKILL.md` or `references/` that changes a rule is caught. Stdlib Python only,
+no installs.
+
+## How to run
+
+```bash
+# from the repo root
+python3 -m unittest discover -s tests -v       # everything, against this repo
+bash tests/run_all.sh                          # same, via the runner
+SKILL_ROOT=/path/to/other/skill bash tests/run_all.sh          # spec layer against another copy
+bash tests/run_all.sh --snapshot /path/to/baseline-snapshot    # repo, then the snapshot; both must pass
+```
+
+`SKILL_ROOT` must point to a directory containing `SKILL.md` and `references/`.
+It defaults to the repo root. Only the spec-invariant layer reads skill files;
+the oracle layers pin arithmetic, and the eval-format layer always reads `evals/`
+from this repo.
+
+## Layers
+
+| Layer | File(s) | What it locks in |
+| :--- | :--- | :--- |
+| 1. Spec invariants | `test_spec_invariants.py`, `spec_invariants.tsv` | 331 verbatim anchors (one test each) across `SKILL.md` (S), `references/adapters_and_schema.md` (A) and `references/dashboard_blueprint.md` (D): guardrails, adapter IDs, category rules, phase gates, Phase 4 thresholds (0.98 / 1.05 / 1,000 NIS / 0.99 / 1.01 / 0.25 / 5 sqm / 3 MAD), M1-M7 activation and weights, LoTV formulas, z = 1.00/1.282/1.960, bid multipliers and rounding tiers, the bundle schema, the 13-item dashboard QA checklist. Also checks the frontmatter (`name == israel-home-appraisal`, description non-empty and <= 1024 chars), some structure counts, and that `references/` holds exactly the two locked files (an added, unlocked reference file fails). A failure message names the rule that disappeared. |
+| 1b. Spec locks | `spec_locks.json`, `_speclocks.py`, `lock_tool.py` | Anchors only prove text is present; they miss an added sentence that contradicts a rule, a reversed prohibition outside an anchor, and a repeated term renamed in one place. 41 locks close that: (a) **line locks** - every line matching a pattern must equal the baseline list, in order: all never / do-not lines, all lines mentioning CapEx together with sigma (Guardrail 4: an added "exception" fails), all M4 / repeat-sales-pair lines, per file; (b) **section locks** - together they cover every section of all three files (frontmatter + trigger description, guardrails, sections 2-3, Phases 0-8, edge cases, adapter contracts + bundle schema, cleaning pseudocode, dashboard layout, engine rules + QA checklist), compared verbatim except for blank lines and trailing spaces; (c) **count locks** - each provenance tier name keeps its occurrence count per file. Net effect: any wording change to the three spec files, or any file added under `references/`, fails at least one named test, and a failure prints a unified diff of the section. To accept a reviewed spec change run `python3 tests/lock_tool.py` (shows the diff), then `python3 tests/lock_tool.py --write`, and update the anchors / oracle / eval expectations that depend on the change in the same commit. |
+| 2a. Forensic oracle | `oracle/forensics.py`, `oracle/taxexport.py`, `test_forensics.py`, `fixtures/` | An executable, literal reading of SKILL.md Phase 4 / 5A: 8-field dedupe, scope filter + neighbour audit bucket, label audit (never a filter), 4-field grouping, declared-consideration guard, cap-split detector, `part_sold` flags, 0.50 disambiguation (never x2), exclusions (both readings of incomplete shares: `flag_only` = SKILL.md 4.4-4.6, `pseudocode` = adapters_and_schema.md step 6 `part_sold_sum < 0.98` exclusion; each is pinned), MAD flag, lot == built, `YEAR_BUILT_REGRESSION`, area tag, M4 qualification. 18+ synthetic scenarios with exact expected outcomes, including boundary near-misses (exactly 1,000 vs 1,001 NIS, 0.98 equality, 1.05 x sum, 0.6+0.39 = 0.99, 0.25, 5 vs 6 sqm, +-2 vs +3 sqm, 25 / 15 % area, 5.0 yrs incl. the exact-5-calendar-years 1826 vs 1827 day edge, 24 months incl. 730 vs 731 days). It also parses the Tax-Authority HTML-disguised `.xls` format. |
+| 2b. Valuation oracle | `test_valuation.py` | Method activation and renormalisation, M4 single-pair deactivation, LoTV (within / between / total / rejected naive SE), 68/80/95 bands, ask comparison (z, percentile, all-in), buyer bands (standard / elevated / rebuild-capped walk-away, including an off-grid ceiling where nearest rounding lands above it), seller bands, rounding-tier boundaries. |
+| 3. Behavioural evals | `../evals/<case>/` (skill-creator format), `test_eval_cases.py` | 8 model-run cases (kickoff single compact intake, Phase 2 export, Phase 4 audit gate on synthetic exports, M4 deactivation, LoTV table, buyer elevated-risk bids, seller bands, no-prior-sale renormalisation). `test_eval_cases.py` only checks that the cases stay loadable. Grading needs real model runs, either through skill-creator or with `claude plugin eval . --allow-tools Write,Edit,Bash --scaffold` from the repo root (billed). Every numeric grader expectation is recomputed in layer 2, so the two layers cannot drift apart. |
+
+`oracle/forensics.py` lists in `AMBIGUITY_CHOICES` how it reads every point
+SKILL.md leaves open (dedupe scope, override tolerance, half-share tolerance,
+time units, rounding direction, and so on). If a future revision of the skill
+settles one of these, change the oracle and its tests in the same commit. Where the
+spec's own sources disagree (incomplete-share exclusion) or a rule can collide with
+rounding (walk-away vs an off-grid rebuild ceiling), the oracle exposes both readings
+and no eval grader requires one of them.
+
+Every eval grader checks a rule that SKILL.md states (most cite it); where SKILL.md
+and its referenced pseudocode disagree, the grader accepts both outcomes (Phase 4
+grader 03 on the lone 0.50 deal). Behaviour the skill does not specify is
+deliberately not graded here, so a baseline run is
+not failed for it. Example: whether the agent searches the user's filesystem for
+attachments that were mentioned but not provided. That is a candidate rule for a
+later spec iteration (add it to SKILL.md first, then add the grader).
+
+## Fixture rule: SYNTHETIC ONLY
+
+Every fixture and eval input is invented: gush numbers 90001-90003, round
+prices, and made-up settlement names (`כפר דוגמה`, `כפר ניסוי`, `מושב שכן`,
+`מושב דמה`). **Never** copy real gush/parcel numbers, prices, settlement names
+or derived values from a real appraisal into this repo. This applies to
+`tests/fixtures/`, `evals/*/files/` and grader text, and it is the same rule as
+the dashboard QA item "No leakage of prior properties".
+
+`.gitignore` ignores `*.xls` for real exports, with negations for
+`tests/fixtures/**/*.xls` and `evals/**/files/*.xls` so that the synthetic
+fixtures are tracked. The three eval input files must be byte-identical to
+`tests/fixtures/xls/`; `test_forensics.py` enforces this. To regenerate them,
+use `oracle.taxexport.render(rows, gush_from, gush_to)`, then copy the output to
+both locations.

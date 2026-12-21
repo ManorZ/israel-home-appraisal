@@ -1,0 +1,555 @@
+"""Reference oracle for the israel-home-appraisal skill (pure stdlib).
+
+Encodes ONLY rules literally stated in SKILL.md (plus flag names taken from the
+`clean_tax_exports` pseudocode in references/adapters_and_schema.md). It is NOT
+the session implementation; it is the executable reading of the spec that the
+regression tests pin. Where SKILL.md is silent or ambiguous, the choice made
+here is listed in AMBIGUITY_CHOICES so a reviewer can see what is assumed.
+
+Section map (SKILL.md):
+  Phase 4.1 dedupe ............ dedup_rows
+  Phase 4.2 boundary/labels ... apply_scope, audit_labels
+  Phase 4.3 grouping/guard .... group_deals, reconcile_declared
+  Phase 4.4 cap split ......... cap_split_hit, part_sold_flags
+  Phase 4.5 0.50 shares ....... classify_half_shares
+  Phase 4.6 exclusions/MAD .... exclusion_reasons, mad_outlier_flags
+  Phase 4.7 repeat sales ...... area_tag, repeat_sales_pairs
+  Phase 5A lot==built, YBR .... lot_eq_built, year_built_regressions
+  Phase 6 M4 / weights / LoTV . m4_qualifies, m4_status, active_methods, renormalize, lotv, ci_bands
+  Phase 7 CapEx / bids ........ round_step, round_nearest, buyer_bands, seller_bands, ask_comparison
+"""
+import datetime as _dt
+import math
+from collections import Counter, OrderedDict, defaultdict
+
+# ---- constants stated in SKILL.md -------------------------------------------
+DEDUPE_KEY = ("gush", "parcel", "sub_parcel", "sale_date", "asset_nature",
+              "part_sold", "sale_value", "declared_consideration")
+GROUP_KEY = ("gush", "parcel", "sub_parcel", "sale_date")
+DECLARED_MAX_RATIO = 0.98      # max(dc) >= 0.98 * sum(sv)
+DECLARED_SUM_RATIO = 1.05      # sum(dc) >  1.05 * sum(sv)
+CAP_TOL_NIS = 1000             # |v - C| <= 1,000 or |v - 0.5C| <= 1,000
+PART_LOW = 0.99                # sum(part_sold) < 0.99
+PART_HIGH = 1.01               # sum(part_sold) > 1.01
+TINY_FRACTION = 0.25           # part_sold < 0.25 excluded
+MIN_BUILT_AREA = 5             # built_area <= 5 excluded
+MAD_K = 3.0                    # > 3 MADs from cohort median
+AREA_ABS_SQM = 25.0            # max(25 sqm, 15%)
+AREA_PCT = 0.15
+LOT_BUILT_TOL = 2              # |built - reg_lot| <= 2
+M4_MIN_SPAN_YRS = 5.0
+M4_MAX_STALE_MONTHS = 24
+M4_MIN_PAIRS = 2
+Z = OrderedDict([(68, 1.00), (80, 1.282), (95, 1.960)])
+BUYER_OPEN_STANDARD = (0.92, 0.96)
+BUYER_OPEN_ELEVATED = (0.89, 0.95)
+FAIR_CLOSE = (0.98, 1.02)
+WALK_AWAY = 1.05
+SELLER_ANCHOR = (1.04, 1.08)
+SELLER_CLOSE = (0.98, 1.02)
+SELLER_FLOOR = 0.95
+
+# Flag names. SKILL.md names the first two; the rest come from the
+# clean_tax_exports pseudocode in references/adapters_and_schema.md, or (marked *)
+# are oracle labels for behaviour SKILL.md describes without naming.
+F_DECLARED_DUP = "DECLARED_FULL_DEAL_DUPLICATED"
+F_YBR = "YEAR_BUILT_REGRESSION"
+F_CAP = "EXEMPTION_CAP_SPLIT"
+F_OVERRIDE = "ASSESSMENT_OVERRIDE"
+F_INCOMPLETE = "INCOMPLETE_SHARE"
+F_DUP_PART = "DUPLICATED_PART_FLAG_VERIFY_SUM"
+F_HALF_UNIT = "SHARED_LOT_HALF_UNIT"
+F_HALF_VERIFY = "HALF_SHARE_NEEDS_VERIFICATION"   # *
+F_SPLIT_NATURE = "SPLIT_NATURE_SAME_PARCEL_DATE"  # *
+F_LOT_EQ_BUILT = "LOT_AREA_EQ_BUILT_AREA"         # *
+
+AMBIGUITY_CHOICES = {
+    "dedupe_scope": "8-field key has no source_file, so identical rows inside ONE file are merged too (literal).",
+    "row_value": "cap detector tests each row's sale_value and the grouped sale_value sum.",
+    "override_tolerance": "sale_value != declared uses |diff| > 1 NIS (pseudocode tolerance).",
+    "incomplete_share": "the spec is split. SKILL.md 4.4 flags sum(part_sold) < 0.99 and 4.5 marks a lone 0.50 "
+                        "'incomplete / needs verification', and 4.6 lists no exclusion for it; the cleaning "
+                        "pseudocode (adapters_and_schema.md step 6) excludes 'not deal.is_complete_unit and "
+                        "deal.part_sold_sum < 0.98'. The oracle implements BOTH readings (INCOMPLETE_POLICIES: "
+                        "'flag_only' = SKILL.md, 'pseudocode' = step 6) and the tests pin each one; graders accept "
+                        "either (retained + flagged, or excluded with an incomplete-share reason), never doubled. "
+                        "Literal step 6 also applies to a verified condo unit (it has no condo exemption).",
+    "part_rounding": "part_sold sums are rounded to 4 dp before thresholds.",
+    "half_detection": "a deal is a 0.50 share when |sum(part_sold) - 0.50| <= 0.02 (pseudocode tolerance).",
+    "half_repeat": "(a) = another 0.50 deal on the same (gush, parcel); 'consistent single-unit pricing' has no numeric "
+                   "tolerance in SKILL.md, so it is not machine-checked.",
+    "group_attrs": "grouped year_built / built_area = max over rows.",
+    "ybr_scope": "same (gush, parcel); a later deal is flagged if some earlier deal t1 has t2.year_built < t1.year_built "
+                 "(the literal pair rule over every earlier sale == below the max earlier non-zero year_built). "
+                 "Phase 5A places this check after geometry; run_phase4 applies it to all deals because M4 "
+                 "qualification (Phase 6) needs it even when no geometry is supplied.",
+    "pairs": "all (t1 < t2) pairs per (gush, parcel, sub_parcel), as SKILL.md 4.7 'Match all repeat-sales pairs'.",
+    "lot_eq_scope": "lot == built applies to single-family/duplex dwellings; geometry without a dwelling type is "
+                    "treated as a Category A/B house (Phase 5A geometry is collected for A/B only).",
+    "oracle_flag_names": "flags marked * are oracle-internal labels; no eval grader requires the agent to use them.",
+    "area_base": "15% is taken of the earlier sale's built area (area1).",
+    "time_units": "years = days / 365.25, months = days / 30.4375 (same convention as the reference run). "
+                  "Consequence: a pair spanning exactly 5 calendar years with ONE leap day (1826 days, "
+                  "4.9993 yrs) fails 'span >= 5.0'; with two leap days (1827 days) it passes. Exactly 24 "
+                  "calendar months before valuation_date passes without a leap day (730 d = 23.98 months) and "
+                  "fails with one (731 d = 24.02 months). No eval grader sits on these edges.",
+    "tier": "part_sold tier = min(round(sum, 2), 1.0) (a >1.01 duplicated indicator is a whole unit).",
+    "lot_eq_built": "flag only; deal stays valid but is excluded from land / built-area regressions.",
+    "mad": "raw (unscaled) MAD; MAD == 0 -> nothing flagged.",
+    "rounding": "nearest multiple, half-up; tier chosen from netMu; walk-away rounded after the min() (as the "
+                "reference engine does). Consequence: when rebuild_ceiling_low is not a multiple of the step, the "
+                "rounded walk-away can exceed the ceiling by up to step/2; buyer_bands reports this as "
+                "walk_away_above_ceiling and also gives walk_away_floor_to_ceiling (rounded down to stay <= the "
+                "ceiling). SKILL.md does not settle which of the two is right, so no eval grader sits on this edge.",
+}
+
+
+def _d(s):
+    return s if isinstance(s, _dt.date) else _dt.date.fromisoformat(s)
+
+
+def years_between(a, b):
+    return (_d(b) - _d(a)).days / 365.25
+
+
+def months_between(a, b):
+    return (_d(b) - _d(a)).days / 30.4375
+
+
+# ---- Phase 4.1 ---------------------------------------------------------------
+def dedup_rows(rows):
+    """Return (kept, removed). removed items carry 'duplicate_of' and 'cross_file'."""
+    seen = {}
+    kept, removed = [], []
+    for r in rows:
+        k = tuple(r[f] for f in DEDUPE_KEY)
+        if k in seen:
+            dup = dict(r)
+            dup["duplicate_of"] = seen[k].get("row_id")
+            dup["cross_file"] = seen[k].get("source_file") != r.get("source_file")
+            removed.append(dup)
+        else:
+            seen[k] = r
+            kept.append(r)
+    return kept, removed
+
+
+# ---- Phase 4.2 ---------------------------------------------------------------
+def apply_scope(rows, scope):
+    """scope: {gush: "all" | [(lo, hi), ...]} (inclusive). Returns (primary, audit)."""
+    primary, audit = [], []
+    for r in rows:
+        rule = scope.get(r["gush"])
+        if rule is None:
+            audit.append(dict(r, scope_reason="gush not in approved scope"))
+        elif rule == "all" or any(lo <= r["parcel"] <= hi for lo, hi in rule):
+            primary.append(r)
+        else:
+            rng = ",".join("%d-%d" % (lo, hi) for lo, hi in rule)
+            audit.append(dict(r, scope_reason="parcel outside approved range %s" % rng))
+    return primary, audit
+
+
+def audit_labels(rows, expected_label):
+    """Label counts per gush + rows whose settlement label differs. Never filters."""
+    counts = defaultdict(Counter)
+    mislabeled = []
+    for r in rows:
+        counts[r["gush"]][r["settlement_label_raw"]] += 1
+        if r["settlement_label_raw"] != expected_label:
+            mislabeled.append(r)
+    return {g: dict(c) for g, c in counts.items()}, mislabeled
+
+
+def median(values):
+    v = sorted(values)
+    n = len(v)
+    if n == 0:
+        return None
+    return v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2.0
+
+
+# ---- Phase 4.3 / 4.4 ---------------------------------------------------------
+def reconcile_declared(declared, sale_value_sum):
+    """Anti-double-count guard. Returns (declared_reconciled, triggered)."""
+    if len(declared) > 1 and (max(declared) >= DECLARED_MAX_RATIO * sale_value_sum
+                              or sum(declared) > DECLARED_SUM_RATIO * sale_value_sum):
+        return max(declared), True
+    return sum(declared), False
+
+
+def cap_split_hit(value, cap, tol=CAP_TOL_NIS):
+    if cap is None:
+        return False
+    return abs(value - cap) <= tol or abs(value - 0.5 * cap) <= tol
+
+
+def part_sold_flags(ps):
+    ps = round(ps, 4)
+    flags = []
+    if ps < PART_LOW:
+        flags.append(F_INCOMPLETE)
+    if ps > PART_HIGH:
+        flags.append(F_DUP_PART)
+    return flags
+
+
+def group_deals(rows, caps):
+    """Group by (gush, parcel, sub_parcel, sale_date); apply guard, override, cap and part flags."""
+    groups = OrderedDict()
+    for r in sorted(rows, key=lambda r: tuple(r[f] for f in GROUP_KEY)):
+        groups.setdefault(tuple(r[f] for f in GROUP_KEY), []).append(r)
+    deals = []
+    for key, rs in groups.items():
+        sv = sum(r["sale_value"] for r in rs)
+        ps = round(sum(r["part_sold"] for r in rs), 4)
+        dc, dup = reconcile_declared([r["declared_consideration"] for r in rs], sv)
+        flags = []
+        if dup:
+            flags.append(F_DECLARED_DUP)
+        if abs(sv - dc) > 1:
+            flags.append(F_OVERRIDE)
+        cap = caps.get(int(key[3][:4]))
+        if any(cap_split_hit(r["sale_value"], cap) for r in rs) or cap_split_hit(sv, cap):
+            flags.append(F_CAP)
+        flags += part_sold_flags(ps)
+        deals.append({
+            "key": key, "gush": key[0], "parcel": key[1], "sub_parcel": key[2], "sale_date": key[3],
+            "rows": rs, "row_ids": [r.get("row_id") for r in rs],
+            "sale_value": sv, "declared": dc, "part_sold": ps,
+            "year_built": max(r["year_built"] for r in rs),
+            "built_area_sqm": max(r["built_area_sqm"] for r in rs),
+            "natures": sorted({r["asset_nature"] for r in rs}),
+            "flags": flags, "exclusions": [], "unit": "whole" if ps >= PART_LOW else "partial",
+            "valid": True,
+        })
+    # split-nature scan: same (gush, parcel, date) with differing sub_parcel or nature
+    by_gpd = defaultdict(list)
+    for dl in deals:
+        by_gpd[(dl["gush"], dl["parcel"], dl["sale_date"])].append(dl)
+    for same in by_gpd.values():
+        subs = {d["sub_parcel"] for d in same}
+        natures = {n for d in same for n in d["natures"]}
+        if len(subs) > 1 or len(natures) > 1:
+            for d in same:
+                d["flags"].append(F_SPLIT_NATURE)
+    return deals
+
+
+# ---- Phase 4.5 ---------------------------------------------------------------
+def is_half(ps):
+    return abs(ps - 0.50) <= 0.02
+
+
+def classify_half_shares(deals, two_dwelling_parcels=()):
+    """0.50 share -> one complete unit if (a) another 0.50 deal on the same parcel or
+    (b) orthophoto shows two dwellings on the parcel; else needs verification. Never x2."""
+    halves = defaultdict(int)
+    for d in deals:
+        if is_half(d["part_sold"]):
+            halves[(d["gush"], d["parcel"])] += 1
+    for d in deals:
+        if not is_half(d["part_sold"]):
+            continue
+        gp = (d["gush"], d["parcel"])
+        if halves[gp] >= 2 or gp in set(two_dwelling_parcels):
+            d["unit"] = "half_as_unit"
+            d["flags"].append(F_HALF_UNIT)
+        else:
+            d["unit"] = "half_unverified"
+            d["flags"].append(F_HALF_VERIFY)
+    return deals
+
+
+# ---- Phase 4.6 ---------------------------------------------------------------
+INCOMPLETE_POLICIES = ("flag_only", "pseudocode")
+INCOMPLETE_REASON = "incomplete share part_sold<0.98 (not a confirmed unit)"
+
+
+def exclusion_reasons(deal, verified_condo=False, incomplete_policy="flag_only"):
+    """SKILL.md 4.6 exclusions. incomplete_policy='pseudocode' adds adapters_and_schema.md
+    step 6 rule 'not deal.is_complete_unit and deal.part_sold_sum < 0.98' (see AMBIGUITY_CHOICES)."""
+    if incomplete_policy not in INCOMPLETE_POLICIES:
+        raise ValueError("incomplete_policy must be one of %r" % (INCOMPLETE_POLICIES,))
+    reasons = []
+    if deal["part_sold"] < TINY_FRACTION and not verified_condo:
+        reasons.append("fractional transfer part_sold<0.25")
+    if deal["year_built"] == 0:
+        reasons.append("year_built==0")
+    if deal["built_area_sqm"] <= MIN_BUILT_AREA:
+        reasons.append("built_area<=5")
+    if incomplete_policy == "pseudocode" and deal["part_sold"] < 0.98 and deal.get("unit") != "half_as_unit":
+        reasons.append(INCOMPLETE_REASON)
+    return reasons
+
+
+def mad_outlier_flags(values, k=MAD_K):
+    med = median(values)
+    if med is None:
+        return []
+    mad = median([abs(v - med) for v in values])
+    if not mad:
+        return [False] * len(values)
+    return [abs(v - med) > k * mad for v in values]
+
+
+# ---- Phase 4.7 / 5A ----------------------------------------------------------
+def area_tag(a1, a2):
+    return ("Similar Built Area" if abs(a2 - a1) <= max(AREA_ABS_SQM, AREA_PCT * a1)
+            else "Major Expansion")
+
+
+LOT_EQ_DWELLINGS = (None, "single", "duplex")   # SKILL.md 5A: "on single-family/duplex homes"
+
+
+def lot_eq_built(built, reg_lot):
+    return abs(built - reg_lot) <= LOT_BUILT_TOL
+
+
+def geometry_entry(geo):
+    """Geometry value is either the registered lot (sqm) or {"lot": sqm, "dwelling": type}.
+    dwelling: "single" | "duplex" | anything else (e.g. "multi"); absent = Category A/B house."""
+    if isinstance(geo, dict):
+        return geo["lot"], geo.get("dwelling")
+    return geo, None
+
+
+def year_built_regressions(deals):
+    """Flag the later deal on the same (gush, parcel) whose year_built is older than any earlier deal."""
+    by_parcel = defaultdict(list)
+    for d in deals:
+        by_parcel[(d["gush"], d["parcel"])].append(d)
+    flagged = []
+    for ds in by_parcel.values():
+        ds.sort(key=lambda d: d["sale_date"])
+        prior_max = 0
+        for d in ds:
+            yb = d["year_built"]
+            if yb and prior_max and yb < prior_max:
+                if F_YBR not in d["flags"]:
+                    d["flags"].append(F_YBR)
+                flagged.append(d)
+            if yb:
+                prior_max = max(prior_max, yb)
+    return flagged
+
+
+def part_tier(ps):
+    return min(round(ps, 2), 1.0)
+
+
+def make_pair(d1, d2):
+    return {
+        "key": (d1["gush"], d1["parcel"], d1["sub_parcel"]),
+        "t1": d1["sale_date"], "t2": d2["sale_date"],
+        "p1": d1["sale_value"], "p2": d2["sale_value"],
+        "a1": d1["built_area_sqm"], "a2": d2["built_area_sqm"],
+        "tier_match": part_tier(d1["part_sold"]) == part_tier(d2["part_sold"]),
+        "ybr": F_YBR in d2["flags"] or (d1["year_built"] and d2["year_built"]
+                                        and d2["year_built"] < d1["year_built"]),
+        "area_tag": area_tag(d1["built_area_sqm"], d2["built_area_sqm"]),
+        "span_yrs": years_between(d1["sale_date"], d2["sale_date"]),
+    }
+
+
+def repeat_sales_pairs(deals):
+    """ALL (t1 < t2) pairs of valid deals on the same (gush, parcel, sub_parcel)
+    (SKILL.md 4.7 'Match all repeat-sales pairs'), not only consecutive ones."""
+    by_key = defaultdict(list)
+    for d in deals:
+        if d["valid"]:
+            by_key[(d["gush"], d["parcel"], d["sub_parcel"])].append(d)
+    pairs = []
+    for ds in by_key.values():
+        ds.sort(key=lambda d: d["sale_date"])
+        for i, a in enumerate(ds):
+            for b in ds[i + 1:]:
+                pairs.append(make_pair(a, b))
+    return pairs
+
+
+# ---- Phase 6 -----------------------------------------------------------------
+def m4_reasons(pair, valuation_date):
+    """Return the list of failed M4 qualification conditions ([] = qualifies)."""
+    fails = []
+    if not pair["tier_match"]:
+        fails.append("part_sold tier mismatch")
+    if pair["area_tag"] != "Similar Built Area":
+        fails.append("major expansion")
+    if pair["ybr"]:
+        fails.append(F_YBR)
+    if pair["span_yrs"] < M4_MIN_SPAN_YRS:
+        fails.append("span < 5.0 yrs")
+    if months_between(pair["t2"], valuation_date) > M4_MAX_STALE_MONTHS:
+        fails.append("t2 older than 24 months")
+    return fails
+
+
+def m4_qualifies(pair, valuation_date):
+    return not m4_reasons(pair, valuation_date)
+
+
+def m4_status(pairs, valuation_date):
+    q = [p for p in pairs if m4_qualifies(p, valuation_date)]
+    active = len(q) >= M4_MIN_PAIRS
+    return {"active": active, "qualifying": q, "reference_only": [] if active else q}
+
+
+def cooled_cagr(p1, t1, p2, r_time_t2_to_T, valuation_date):
+    p2c = p2 * (1 + r_time_t2_to_T)
+    return (p2c / p1) ** (1.0 / years_between(t1, valuation_date)) - 1
+
+
+def density_tier(n_clean):
+    """Dense n>=20, Moderate 6-19, Sparse <6 (window choice left to the caller)."""
+    return "dense" if n_clean >= 20 else ("moderate" if n_clean >= 6 else "sparse")
+
+
+def active_methods(*, has_prior_sale, n_recent_comps, cohort_ok=False, cbs_available=False,
+                   qualifying_pairs=0, category="A", verified_lot=False, n_clean=0,
+                   max_vif=None, max_abs_r=None, rent_comps=False):
+    """Method activation rules from the SKILL.md Method Catalog."""
+    act = set()
+    if n_recent_comps >= 2:
+        act.add("M1")
+    if has_prior_sale and cohort_ok:
+        act.add("M2")
+    if has_prior_sale and cbs_available:
+        act.add("M3")
+    if has_prior_sale and qualifying_pairs >= M4_MIN_PAIRS:
+        act.add("M4")
+    if category in ("A", "B") and verified_lot:
+        act.add("M5")
+    if n_clean >= 25 and max_vif is not None and max_vif < 5 and max_abs_r is not None and max_abs_r < 0.70:
+        act.add("M6")
+    if rent_comps:
+        act.add("M7")
+    return act
+
+
+def renormalize(base_weights, active):
+    tot = sum(w for m, w in base_weights.items() if m in active)
+    return {m: (w / tot if m in active else 0.0) for m, w in base_weights.items()}
+
+
+def lotv(methods):
+    """methods: iterable of (w, mu, sigma) with sum(w) == 1."""
+    methods = list(methods)
+    mu = sum(w * m for w, m, _ in methods)
+    within = sum(w * s * s for w, _, s in methods)
+    between = sum(w * (m - mu) ** 2 for w, m, _ in methods)
+    naive = math.sqrt(sum((w * s) ** 2 for w, _, s in methods))
+    return {"mu": mu, "within": within, "between": between,
+            "sigma_total": math.sqrt(within + between), "naive_se": naive}
+
+
+def ci_bands(mu, sigma_total):
+    return OrderedDict((k, (mu - z * sigma_total, mu + z * sigma_total)) for k, z in Z.items())
+
+
+# ---- Phase 7 -----------------------------------------------------------------
+def round_step(net_mu):
+    if net_mu >= 3_000_000:
+        return 50_000
+    if net_mu >= 1_500_000:
+        return 25_000
+    return 10_000
+
+
+def round_nearest(x, step):
+    return math.floor(x / step + 0.5) * step
+
+
+def buyer_bands(net_mu, elevated=False, rebuild_low=None):
+    st = round_step(net_mu)
+    o = BUYER_OPEN_ELEVATED if elevated else BUYER_OPEN_STANDARD
+    walk_raw = net_mu * WALK_AWAY if rebuild_low is None else min(net_mu * WALK_AWAY, rebuild_low)
+    walk = round_nearest(walk_raw, st)
+    return {
+        "step": st,
+        "opening": (round_nearest(net_mu * o[0], st), round_nearest(net_mu * o[1], st)),
+        "fair_close": (round_nearest(net_mu * FAIR_CLOSE[0], st), round_nearest(net_mu * FAIR_CLOSE[1], st)),
+        "walk_away_raw": walk_raw,
+        "walk_away": walk,
+        "walk_away_above_ceiling": rebuild_low is not None and walk > rebuild_low,
+        "walk_away_floor_to_ceiling": math.floor(walk_raw / st) * st,
+    }
+
+
+def seller_bands(net_mu):
+    st = round_step(net_mu)
+    return {
+        "step": st,
+        "listing_anchor": (round_nearest(net_mu * SELLER_ANCHOR[0], st), round_nearest(net_mu * SELLER_ANCHOR[1], st)),
+        "closing": (round_nearest(net_mu * SELLER_CLOSE[0], st), round_nearest(net_mu * SELLER_CLOSE[1], st)),
+        "floor": round_nearest(net_mu * SELLER_FLOOR, st),
+    }
+
+
+def normal_cdf(z):
+    return 0.5 * (1 + math.erf(z / math.sqrt(2)))
+
+
+def ask_comparison(ask, mu, sigma_total, capex):
+    net = mu - capex
+    z = (ask - mu) / sigma_total
+    return {"net_mu": net, "ask_minus_mu": ask - mu, "ask_pct": (ask - mu) / mu, "z": z,
+            "percentile": normal_cdf(z), "ask_minus_net": ask - net, "all_in": ask + capex}
+
+
+# ---- orchestration -----------------------------------------------------------
+def run_phase4(rows, *, scope, caps, valuation_date, expected_label, geometry=None,
+               two_dwelling_parcels=(), verified_condo_keys=(), recent_since=None,
+               incomplete_policy="flag_only"):
+    """Run SKILL.md Phase 4 (+ Phase 5A sanity checks when geometry is given).
+    incomplete_policy: see INCOMPLETE_POLICIES / AMBIGUITY_CHOICES['incomplete_share']."""
+    raw_n = len(rows)
+    unique, removed = dedup_rows(rows)
+    primary_rows, audit_rows = apply_scope(unique, scope)
+    label_counts, mislabeled = audit_labels(primary_rows, expected_label)
+    deals = group_deals(primary_rows, caps)
+    audit_deals = group_deals(audit_rows, caps) if audit_rows else []
+    classify_half_shares(deals, two_dwelling_parcels)
+    for d in deals:
+        d["exclusions"] = exclusion_reasons(d, verified_condo=d["key"] in set(verified_condo_keys),
+                                            incomplete_policy=incomplete_policy)
+        d["valid"] = not d["exclusions"]
+    year_built_regressions(deals)
+    if geometry:
+        for d in deals:
+            geo = geometry.get((d["gush"], d["parcel"]))
+            if geo is None:
+                continue
+            lot, dwelling = geometry_entry(geo)
+            if dwelling in LOT_EQ_DWELLINGS and lot_eq_built(d["built_area_sqm"], lot):
+                d["flags"].append(F_LOT_EQ_BUILT)
+                d["exclude_from_land_regression"] = True
+    pairs = repeat_sales_pairs(deals)
+    valid = [d for d in deals if d["valid"]]
+    recent = [d for d in valid if d["unit"] == "whole"
+              and (recent_since is None or d["sale_date"] >= recent_since)]
+    return {
+        "raw_rows": raw_n,
+        "duplicates_removed": removed,
+        "unique_rows": len(unique),
+        "primary_rows": primary_rows,
+        "audit_rows": audit_rows,
+        "audit_deals": audit_deals,
+        "audit_median": median([d["sale_value"] for d in audit_deals]),
+        "label_counts": label_counts,
+        "mislabeled": mislabeled,
+        "deals": deals,
+        "valid": valid,
+        "excluded": [d for d in deals if not d["valid"]],
+        "recent_whole": recent,
+        "pairs": pairs,
+        "m4": m4_status(pairs, valuation_date),
+    }
+
+
+def find(deals, gush, parcel, sale_date=None, sub_parcel=0):
+    for d in deals:
+        if (d["gush"], d["parcel"], d["sub_parcel"]) == (gush, parcel, sub_parcel) and \
+                (sale_date is None or d["sale_date"] == sale_date):
+            return d
+    raise KeyError((gush, parcel, sub_parcel, sale_date))
