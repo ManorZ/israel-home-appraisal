@@ -20,8 +20,13 @@ Subcommands (standard library only; network access to https://www.over.org.il):
       The deal natures (מהות) with counts, to pick the exact names for --nature.
   parcel --gush G --parcel P
       Deal rows of one parcel.
+  import --db deals.sqlite FILE.csv [FILE.csv ...]
+      Load over.org.il SQL-screen exports (/data, "ייצוא מלא מהשרת") into a local SQLite copy.
+      With OVER_LOCAL_DB=deals.sqlite, `deals`, `parcel` and `natures` read that copy instead of
+      the API (no rate limits; same mask). `nearby-gushim` always uses the API (parcel
+      locations only, never deal amounts).
 
-Environment: OVER_API_KEY (Bearer key from the over.org.il team: higher quota than anonymous
+Environment: OVER_LOCAL_DB (local SQLite copy, see `import`), OVER_API_KEY (Bearer key from the over.org.il team: higher quota than anonymous
 use, which the server throttles with HTTP 429), OVER_MIN_INTERVAL (seconds between requests,
 default 1.0), OVER_CACHE_DIR (cache raw responses on disk; for bulk jobs).
 Backtests: when OVER_DEALS_CUTOFF=YYYY-MM-DD is set, every query ends the day before it and
@@ -30,9 +35,11 @@ Exit 0 = ok, 1 = no data, 2 = usage or network error.
 """
 import argparse
 import csv
+import hashlib
 import json
 import math
 import os
+import sqlite3
 import sys
 import time
 import urllib.error
@@ -66,7 +73,6 @@ def _cache_path(url):
     d = os.environ.get("OVER_CACHE_DIR")
     if not d:
         return None
-    import hashlib
     os.makedirs(d, exist_ok=True)
     return os.path.join(d, hashlib.sha256(url.encode("utf-8")).hexdigest() + ".json")
 
@@ -114,6 +120,158 @@ def _get(path, params, fetch=None, retries=6):
             last = e
             time.sleep(min(60, 5 * 2 ** i))
     raise last
+
+
+LOCAL_COLS = ["gush", "helka", "sub_parcel", "date", "amount", "declared_amount", "nature",
+              "portion_fraction", "year_built", "area_sqm", "rooms", "settlement", "settlement_code",
+              "row_hash"]
+SCHEMA = ("CREATE TABLE IF NOT EXISTS deals (gush INTEGER, helka INTEGER, sub_parcel INTEGER, "
+          "date TEXT, amount INTEGER, declared_amount INTEGER, nature TEXT, portion_fraction REAL, "
+          "year_built INTEGER, area_sqm INTEGER, rooms REAL, settlement TEXT, settlement_code TEXT, "
+          "row_hash TEXT PRIMARY KEY)")
+INDEXES = ["CREATE INDEX IF NOT EXISTS deals_gush ON deals (gush, date)",
+           "CREATE INDEX IF NOT EXISTS deals_nature ON deals (nature, date)"]
+
+
+def local_db():
+    """OVER_LOCAL_DB: one SQLite copy, or several joined with os.pathsep (read as one table)."""
+    v = os.environ.get("OVER_LOCAL_DB") or ""
+    return [x for x in v.split(os.pathsep) if x] or None
+
+
+def write_masked(src, dst, date_from=None, before=None):
+    """Copy the deals of `src` with date_from <= date < before into a new file `dst` (lean:
+    one gush index). Backtests give agents such copies, never the full table. Returns the
+    row count and the latest date copied."""
+    if os.path.exists(dst):
+        os.remove(dst)
+    con = sqlite3.connect(dst)
+    con.execute(SCHEMA.replace(" PRIMARY KEY", ""))
+    con.execute("ATTACH DATABASE ? AS src", (os.path.abspath(src),))
+    where, args = [], []
+    if date_from:
+        where.append("date >= ?")
+        args.append(date_from)
+    if before:
+        where.append("date < ?")
+        args.append(before)
+    con.execute("INSERT INTO deals SELECT %s FROM src.deals%s" % (
+        ",".join(LOCAL_COLS), " WHERE " + " AND ".join(where) if where else ""), args)
+    con.commit()
+    con.execute("DETACH DATABASE src")
+    con.execute(INDEXES[0])
+    n, last = con.execute("SELECT COUNT(*), MAX(date) FROM deals").fetchone()
+    con.commit()
+    con.close()
+    return n, last
+
+
+def _iso_date(x):
+    """dd/mm/yyyy (SQL-screen export) or yyyy-mm-dd -> yyyy-mm-dd."""
+    x = (x or "").strip()
+    if len(x) >= 10 and x[2] == "/" and x[5] == "/":
+        return "%s-%s-%s" % (x[6:10], x[3:5], x[:2])
+    return x[:10]
+
+
+def _num(x, cast=float):
+    try:
+        return cast(float(x))
+    except (TypeError, ValueError):
+        return cast(0)
+
+
+def import_exports(paths, db):
+    """Load SQL-screen CSV exports into `db` (rows deduplicated by row_hash). Returns
+    {file: rows read} and the table's total row count."""
+    con = sqlite3.connect(db)
+    con.execute(SCHEMA)
+    seen = {}
+    for path in paths:
+        n = 0
+        batch = []
+        with open(path, encoding="utf-8-sig", newline="") as fh:
+            for r in csv.DictReader(fh):
+                key = r.get("row_hash") or hashlib.sha256(
+                    "|".join(str(r.get(k, "")) for k in sorted(r)).encode("utf-8")).hexdigest()
+                batch.append((_num(r.get("gush"), int), _num(r.get("chelka"), int),
+                              _num(r.get("sub_chelka"), int), _iso_date(r.get("deal_date")),
+                              _num(r.get("deal_amount"), int), _num(r.get("declared_amount"), int),
+                              (r.get("deal_nature") or "").strip(), _num(r.get("portion")),
+                              _num(r.get("year_built"), int), _num(r.get("asset_area"), int),
+                              _num(r.get("room_num")), (r.get("settlement") or "").strip(),
+                              (r.get("settlement_code") or "").strip(), key))
+                n += 1
+        con.executemany("INSERT OR IGNORE INTO deals VALUES (%s)" % ",".join("?" * len(LOCAL_COLS)),
+                        batch)
+        seen[path] = n
+    for ix in INDEXES:
+        con.execute(ix)
+    con.commit()
+    total = con.execute("SELECT COUNT(*) FROM deals").fetchone()[0]
+    con.close()
+    return seen, total
+
+
+def _connect_ro(db):
+    if not os.path.exists(db):
+        raise OSError("OVER_LOCAL_DB not found: %s" % db)
+    return sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(os.path.abspath(db)), uri=True)
+
+
+def search(gush=None, nature=None, date_from=None, date_to=None, helka=None, fetch=None,
+           pause=0.2):
+    """Deal rows in the API's shape (gush, helka, sub_parcel, date, amount, declared_amount,
+    nature, portion_fraction, ...), from OVER_LOCAL_DB when set, else the API (paged)."""
+    dbs = local_db()
+    if dbs and fetch is None:
+        where, args = [], []
+        for col, op, v in (("gush", "=", gush), ("helka", "=", helka), ("nature", "=", nature),
+                           ("date", ">=", date_from), ("date", "<=", date_to)):
+            if v is not None:
+                where.append("%s %s ?" % (col, op))
+                args.append(v)
+        sql = "SELECT %s FROM deals%s" % (",".join(LOCAL_COLS),
+                                          " WHERE " + " AND ".join(where) if where else "")
+        out = []
+        for db in dbs:
+            con = _connect_ro(db)
+            try:
+                out += [dict(zip(LOCAL_COLS, r)) for r in con.execute(sql, args)]
+            finally:
+                con.close()
+        out.sort(key=lambda d: (d["gush"], d["helka"], d["sub_parcel"], d["row_hash"] or ""))
+        out.sort(key=lambda d: d["date"] or "", reverse=True)  # newest first, stable
+        return out
+    if helka is not None and gush is not None:
+        res = _get("/api/deals/parcel/%d/%d" % (gush, helka), {"limit": PAGE}, fetch)
+        return res.get("data") or []
+    out, off = [], 0
+    while True:
+        res = _get("/api/deals/search", {"gush": gush, "nature": nature, "date_from": date_from,
+                                          "date_to": date_to, "limit": PAGE, "offset": off,
+                                          "sort": "date_desc"}, fetch)
+        data = res.get("data") or []
+        out += data
+        off += len(data)
+        if len(data) < PAGE or off >= int(res.get("total") or 0):
+            return out
+        time.sleep(pause)
+
+
+def list_natures(fetch=None):
+    dbs = local_db()
+    if dbs and fetch is None:
+        counts = {}
+        for db in dbs:
+            con = _connect_ro(db)
+            try:
+                for n, c in con.execute("SELECT nature, COUNT(*) FROM deals GROUP BY nature"):
+                    counts[n] = counts.get(n, 0) + c
+            finally:
+                con.close()
+        return [{"nature": n, "count": c} for n, c in sorted(counts.items(), key=lambda x: -x[1])]
+    return _get("/api/deals/natures", {}, fetch).get("data")
 
 
 def mask():
@@ -170,18 +328,10 @@ def fetch_deals(gushim, natures=None, date_from=None, date_to=None, role="primar
     rows = []
     for g in gushim:
         for n in (natures or [None]):
-            off = 0
-            while True:
-                res = _get("/api/deals/search", {"gush": g, "nature": n, "date_from": date_from,
-                                                  "date_to": date_to, "limit": PAGE, "offset": off,
-                                                  "sort": "date_desc"}, fetch)
-                data = res.get("data") or []
-                rows += [r for r in (row_of(d, role) for d in data) if _keep(r, cutoff, excl)]
-                off += len(data)
-                if len(data) < PAGE or off >= int(res.get("total") or 0):
-                    break
+            data = search(g, n, date_from, date_to, fetch=fetch, pause=pause)
+            rows += [r for r in (row_of(d, role) for d in data) if _keep(r, cutoff, excl)]
+            if fetch is not None or not local_db():
                 time.sleep(pause)
-            time.sleep(pause)
     return rows
 
 
@@ -282,13 +432,22 @@ def main(argv=None, fetch=None):
     p = sub.add_parser("parcel")
     p.add_argument("--gush", type=int, required=True)
     p.add_argument("--parcel", type=int, required=True)
+    im = sub.add_parser("import")
+    im.add_argument("--db", required=True)
+    im.add_argument("files", nargs="+")
     try:
         a = ap.parse_args(argv)
     except SystemExit as e:
         return 2 if e.code else 0
     try:
+        if a.cmd == "import":
+            per, total = import_exports(a.files, a.db)
+            for f, n in per.items():
+                print("%7d rows  %s" % (n, f))
+            print("%d distinct deal rows in %s" % (total, a.db))
+            return 0 if total else 1
         if a.cmd == "natures":
-            print(json.dumps(_get("/api/deals/natures", {}, fetch).get("data"), ensure_ascii=False, indent=1))
+            print(json.dumps(list_natures(fetch), ensure_ascii=False, indent=1))
             return 0
         if a.cmd == "nearby-gushim":
             origin, gl = nearby_gushim(a.gush, a.parcel, a.radius_km, a.step_km, fetch)
@@ -307,8 +466,8 @@ def main(argv=None, fetch=None):
             return 0 if gl else 1
         if a.cmd == "parcel":
             cutoff, excl = mask()
-            res = _get("/api/deals/parcel/%d/%d" % (a.gush, a.parcel), {"limit": PAGE}, fetch)
-            rows = [r for r in (row_of(x) for x in res.get("data") or []) if _keep(r, cutoff, excl)]
+            rows = [r for r in (row_of(x) for x in search(a.gush, helka=a.parcel, fetch=fetch))
+                    if _keep(r, cutoff, excl)]
             print(json.dumps(rows, ensure_ascii=False, indent=1))
             return 0 if rows else 1
         gushim = list(a.gush or []) + (_gushim_from_file(a.gushim_file) if a.gushim_file else [])
@@ -329,7 +488,7 @@ def main(argv=None, fetch=None):
         else:
             print(json.dumps(rows, ensure_ascii=False, indent=1))
         return 0 if rows else 1
-    except (urllib.error.URLError, OSError, ValueError) as e:
+    except (urllib.error.URLError, OSError, ValueError, sqlite3.Error) as e:
         print("error: %s" % e, file=sys.stderr)
         return 2
 

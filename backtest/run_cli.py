@@ -99,6 +99,10 @@ def over_env(bundle_dir):
     if not d:
         return {}
     env = {"OVER_DEALS_CUTOFF": d}
+    from backtest.bundle import over_dbs
+    dbs = over_dbs(bundle_dir)
+    if dbs:
+        env["OVER_LOCAL_DB"] = os.pathsep.join(dbs)
     if s.get("gush") is not None and s.get("parcel") is not None:
         env["OVER_DEALS_EXCLUDE"] = "%d-%d-%d@%s" % (s["gush"], s["parcel"], s.get("sub_parcel") or 0, d)
     return env

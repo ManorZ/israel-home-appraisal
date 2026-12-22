@@ -40,16 +40,7 @@ def candidates(od, since, until=None, natures=HOUSES, fetch=None, pause=0.2):
     """Clean single-row whole-unit house sales in [since, until]."""
     rows = []
     for n in natures:
-        off = 0
-        while True:
-            res = od._get("/api/deals/search", {"nature": n, "date_from": since, "date_to": until,
-                                                 "limit": od.PAGE, "offset": off}, fetch)
-            data = res.get("data") or []
-            rows += data
-            off += len(data)
-            if len(data) < od.PAGE or off >= int(res.get("total") or 0):
-                break
-            od.time.sleep(pause)
+        rows += od.search(None, n, since, until, fetch=fetch, pause=pause)
     keyc = {}
     for d in rows:
         k = (d.get("gush"), d.get("helka"), d.get("sub_parcel"), d.get("date"))
@@ -129,7 +120,7 @@ def write_exports(rows, out_dir):
 
 
 def build_over_corpus(out_dir, since, until=None, n_markets=30, seed=0, base_corpus=None,
-                      radius_km=1.5, max_proxies=6, fetch=None, log=print):
+                      radius_km=1.5, max_proxies=6, fetch=None, log=print, over_db=None):
     od = client()
     cands = candidates(od, since, until, fetch=fetch)
     rnd = random.Random(seed)
@@ -161,6 +152,7 @@ def build_over_corpus(out_dir, since, until=None, n_markets=30, seed=0, base_cor
     cfg = {"exports": ["exports/*.xls"], "markets": markets, "caps": base.get("caps", {}),
            "cbs": base.get("cbs"), "cbs_publication_lag_months": base.get("cbs_publication_lag_months"),
            "geometry": [], "target_natures": HOUSES, "addresses": [],
+           "over_db": over_db,
            "source": {"kind": "over.org.il", "since": since, "until": until, "seed": seed,
                       "radius_km": radius_km, "candidates": len(cands), "skipped": skipped}}
     os.makedirs(out_dir, exist_ok=True)

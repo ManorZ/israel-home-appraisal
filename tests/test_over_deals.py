@@ -160,5 +160,86 @@ class OverDeals(unittest.TestCase):
             self.assertEqual(self.m.main(["deals"], fetch=self.fake), 2)
 
 
+EXPORT_HEADER = ["settlement_code", "settlement", "gush", "chelka", "sub_chelka", "deal_date",
+                 "deal_amount", "declared_amount", "deal_nature", "portion", "year_built",
+                 "asset_area", "room_num", "row_hash"]
+
+
+def export_row(g, p, s, ddmmyyyy, amount, nature="קוטג' חד משפחתי", h=None):
+    return ["1234", "עיירה", str(g), str(p), "%03d" % s, ddmmyyyy, str(amount), str(amount),
+            nature, "1.000", "2005", "180", "5", h or "%d-%d-%d-%s" % (g, p, s, ddmmyyyy)]
+
+
+class OverLocal(unittest.TestCase):
+    """OVER_LOCAL_DB: SQL-screen exports imported into SQLite, read with the same mask."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.m = load()
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("OVER_")}
+        p = mock.patch.dict(os.environ, env, clear=True)
+        p.start()
+        self.addCleanup(p.stop)
+        a, b = self.path("2025.csv"), self.path("2026.csv")
+        self.write(a, [export_row(7001, 12, 0, "01/01/2025", 3_500_000),
+                       export_row(7001, 13, 0, "02/02/2025", 900_000, nature="מגורים")])
+        self.write(b, [export_row(7001, 10, 0, "01/08/2026", 5_000_000),
+                       export_row(7001, 11, 1, "01/03/2026", 4_000_000),
+                       export_row(7002, 5, 0, "01/02/2026", 6_000_000)])
+        self.db = self.path("deals.sqlite")
+        with mock.patch("sys.stdout"):
+            self.assertEqual(self.m.main(["import", "--db", self.db, a, b, a]), 0)  # a twice: deduped
+        os.environ["OVER_LOCAL_DB"] = self.db
+
+    def path(self, name):
+        return os.path.join(self.tmp.name, name)
+
+    def write(self, path, rows):
+        with open(path, "w", encoding="utf-8-sig", newline="") as fh:
+            w = csv.writer(fh)
+            w.writerow(EXPORT_HEADER)
+            w.writerows(rows)
+
+    def test_import_dedupes_and_converts_dates(self):
+        rows = self.m.search(7001)
+        self.assertEqual([r["date"] for r in rows], ["2026-08-01", "2026-03-01", "2025-02-02", "2025-01-01"])
+        self.assertEqual(rows[0]["helka"], 10)
+
+    def test_deals_from_local_copy_with_mask_and_nature(self):
+        os.environ["OVER_DEALS_CUTOFF"] = "2026-08-01"
+        os.environ["OVER_DEALS_EXCLUDE"] = "7001-11-1@2026-03-01"
+        rows = self.m.fetch_deals([7001, 7002])
+        self.assertEqual(sorted((r["gush"], r["parcel"], r["sale_date"]) for r in rows),
+                         [(7001, 12, "2025-01-01"), (7001, 13, "2025-02-02"), (7002, 5, "2026-02-01")])
+        houses = self.m.fetch_deals([7001], self.m.HOUSE_NATURES)
+        self.assertNotIn(13, [r["parcel"] for r in houses])  # "מגורים" is not a house nature
+        self.assertEqual(houses[0]["source_file"], "over.org.il")
+
+    def test_parcel_and_natures_read_local(self):
+        with mock.patch("sys.stdout") as out:
+            self.assertEqual(self.m.main(["parcel", "--gush", "7001", "--parcel", "10"]), 0)
+        printed = "".join(c.args[0] for c in out.write.call_args_list)
+        self.assertIn("5000000", printed)
+        self.assertEqual({d["nature"]: d["count"] for d in self.m.list_natures()},
+                         {"קוטג' חד משפחתי": 4, "מגורים": 1})
+
+    def test_masked_copies_split_base_and_delta(self):
+        base, delta = self.path("base.sqlite"), self.path("delta.sqlite")
+        self.assertEqual(self.m.write_masked(self.db, base, None, "2026-01-01"), (2, "2025-02-02"))
+        self.assertEqual(self.m.write_masked(self.db, delta, "2026-01-01", "2026-08-01"), (2, "2026-03-01"))
+        os.environ["OVER_LOCAL_DB"] = os.pathsep.join([base, delta])
+        self.assertEqual(len(self.m.search(7001)), 3)  # read as one table; the 2026-08 sale is absent
+        self.assertEqual(self.m.search(7001)[0]["date"], "2026-03-01")
+
+    def test_missing_db_is_an_error(self):
+        os.environ["OVER_LOCAL_DB"] = self.path("nope.sqlite")
+        with mock.patch("sys.stderr"):
+            self.assertEqual(self.m.main(["deals", "--gush", "7001"]), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

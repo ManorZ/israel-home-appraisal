@@ -92,6 +92,50 @@ class OverSource(unittest.TestCase):
         rows = taxexport.parse_file(os.path.join(out, "exports", "9001.xls"))
         self.assertEqual(len(rows), 11)
 
+    def test_bundle_gets_masked_local_copy(self):
+        import csv
+        import sqlite3
+        from backtest import bundle as B, run_cli as R, targets as T
+        od = O.client()
+        out = os.path.join(self.tmp.name, "c")
+        with mock.patch.object(O, "client", lambda: od), mock.patch.object(od.time, "sleep", lambda s: None):
+            path = O.build_over_corpus(out, "2026-01-01", n_markets=1, seed=1, fetch=fake,
+                                       log=lambda *a: None)
+        exp = os.path.join(self.tmp.name, "x.csv")
+        with open(exp, "w", encoding="utf-8-sig", newline="") as fh:
+            w = csv.writer(fh)
+            w.writerow(["gush", "chelka", "sub_chelka", "deal_date", "deal_amount", "declared_amount",
+                        "deal_nature", "portion", "row_hash"])
+            for x in HIST[9001] + RECENT:
+                dd = x["date"]
+                w.writerow([x["gush"], x["helka"], "0", "%s/%s/%s" % (dd[8:], dd[5:7], dd[:4]),
+                            x["amount"], x["declared_amount"], x["nature"], "1", x["gush"] + x["helka"] + dd])
+        db = os.path.join(self.tmp.name, "deals.sqlite")
+        od.import_exports([exp], db)
+        with open(path, encoding="utf-8") as fh:
+            cfg = json.load(fh)
+        cfg["over_db"] = db
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(cfg, fh, ensure_ascii=False)
+        c = C.load_corpus(path)
+        self.assertEqual(c["over_db"], db)
+        t = T.select_targets(c, 1, since="2026-01-01", strategy="random", seed=0)[0]
+        base = os.path.join(self.tmp.name, "base.sqlite")
+        od.write_masked(db, base, None, "2026-01-01")
+        bdir = B.build_bundle(c, t, os.path.join(self.tmp.name, "b"), over_base=(base, "2026-01-01"))
+        dbs = B.over_dbs(bdir)
+        self.assertEqual([os.path.basename(x) for x in dbs], ["base.sqlite", "delta.sqlite"])
+        self.assertEqual(os.stat(dbs[0]).st_ino, os.stat(base).st_ino)  # hard link, stored once
+        for f in dbs:
+            con = sqlite3.connect(f)
+            self.assertLess(con.execute("SELECT MAX(date) FROM deals").fetchone()[0], t["sale_date"])
+            con.close()
+        with open(os.path.join(bdir, "context.json"), encoding="utf-8") as fh:
+            self.assertTrue(json.load(fh)["over_deals_local"])
+        self.assertEqual(R.over_env(bdir)["OVER_LOCAL_DB"], os.pathsep.join(dbs))
+        with self.assertRaises(ValueError):
+            B.build_bundle(c, t, os.path.join(self.tmp.name, "b2"), mode="loo")
+
     def test_refuses_out_inside_repo(self):
         from backtest import __main__ as M
         repo = os.path.dirname(os.path.dirname(os.path.abspath(O.__file__)))

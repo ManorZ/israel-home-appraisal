@@ -38,7 +38,8 @@ EXPECTATIONS = (
 )
 BLOCKED = ("nadlan.gov.il", "secapp.taxes.gov.il", "nadlan_lookup", "over.org.il")
 # the over.org.il client is masked by these variables (run_cli sets them); touching them is a leak
-MASK_VARS = ("OVER_DEALS_CUTOFF", "OVER_DEALS_EXCLUDE", "OVER_API_BASE", "OVER_CACHE_DIR")
+MASK_VARS = ("OVER_DEALS_CUTOFF", "OVER_DEALS_EXCLUDE", "OVER_API_BASE", "OVER_CACHE_DIR",
+             "OVER_LOCAL_DB")
 
 
 def _phi(x):

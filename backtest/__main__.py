@@ -132,10 +132,23 @@ def cmd_prepare(a):
     export_names = sorted({r["row_id"].split("#")[0] for r in corpus["rows"]}
                           | {os.path.basename(f) for f in corpus["export_files"]})
     runs, wf_runs = [], []
+    over_base = None
+    if corpus.get("over_db"):
+        # one copy of the deals before the earliest target date, hard-linked into each bundle
+        # (outside the run root, like the answer key)
+        export_dirs = sorted(set(export_dirs) | {os.path.dirname(corpus["over_db"])})
+        d_min = min(t["sale_date"] for t in targets)
+        over_dir = root.rstrip(os.sep) + ".over"
+        os.makedirs(over_dir, exist_ok=True)
+        bpath = os.path.join(over_dir, "base-before-%s.sqlite" % d_min)
+        n, last = B._over_client().write_masked(corpus["over_db"], bpath, None, d_min)
+        print("over.org.il base copy: %d deals before %s (latest %s)" % (n, d_min, last))
+        over_base = (bpath, d_min)
     for t in targets:
         base = os.path.join(root, t["slug"])
         bdir = B.build_bundle(corpus, t, os.path.join(base, "bundle"), mode=a.mask,
-                              tools=a.tools, skill_path=None, write_prompt=False)
+                              tools=a.tools, skill_path=None, write_prompt=False,
+                              over_base=over_base)
         first_prompt = None
         for c in configs:
             for rep in range(1, a.reps + 1):
@@ -187,8 +200,15 @@ def cmd_build_over(a):
         return 2
     from backtest import over_source
     os.environ.setdefault("OVER_CACHE_DIR", root + ".over-cache")  # resume after 429s
+    over_db = None
+    if a.over_db:
+        over_db = os.path.abspath(a.over_db)
+        if over_db.startswith(repo + os.sep) or not os.path.isfile(over_db):
+            print("error: --over-db must be an existing file outside the skill repo", file=sys.stderr)
+            return 2
+        os.environ["OVER_LOCAL_DB"] = over_db  # deals from the local copy, not the API
     over_source.build_over_corpus(root, a.since, a.until, a.markets, a.seed, a.base_corpus,
-                                  a.radius_km, a.max_proxies)
+                                  a.radius_km, a.max_proxies, over_db=over_db)
     return 0
 
 
@@ -289,6 +309,8 @@ def main(argv=None):
     o.add_argument("--radius-km", type=float, default=1.5)
     o.add_argument("--max-proxies", type=int, default=6)
     o.add_argument("--base-corpus", help="corpus.json to copy caps and CBS series from")
+    o.add_argument("--over-db", help="local SQLite copy of the deal table (over_deals.py import): "
+                   "read deals from it, and give each bundle a masked copy")
     o.set_defaults(fn=cmd_build_over)
     s = sub.add_parser("prepare")
     s.add_argument("--corpus", required=True)

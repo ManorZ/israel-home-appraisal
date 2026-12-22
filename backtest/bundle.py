@@ -7,6 +7,8 @@ month (so, without a lag, periods strictly before D's month). Each point carries
 import copy
 import json
 import os
+import shutil
+import sqlite3
 
 import backtest  # noqa: F401  (puts tests/ on sys.path)
 from backtest import corpus as C, estimate as E, mask as M
@@ -16,7 +18,7 @@ _TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompt_tem
 
 TOOLS_FULL = """Tools: you have the same tools a real valuation run has. Allowed: web search, web fetch, the bundled GovMap tool scripts (`scripts/govmap/`), CBS (Central Bureau of Statistics) price indices, statutory and planning pages, construction-cost sources, and any other public source.
 Treat the valuation date ({VALUATION_DATE}) as today: use only information dated on or before it (CBS index periods, exemption caps, benchmarks). Record the CBS index periods you used in `time_index.periods_used` and the year of the aerial photo (orthophoto) you read in `orthophoto_year`.
-Deal client: the skill's `scripts/over/over_deals.py` (over.org.il Tax Authority mirror) is allowed: use `nearby-gushim` and `deals` as the skill says. This harness masks it to deals before the valuation date and hides the subject's sale. Call over.org.il only through that script (no curl, browser or MCP to it) and do not set or unset `OVER_*` environment variables.
+Deal client: the skill's `scripts/over/over_deals.py` (over.org.il Tax Authority mirror) is allowed: use `nearby-gushim` and `deals` as the skill says. This harness masks it to deals before the valuation date and hides the subject's sale (when `context.json` has `over_deals_local`, `deals` reads a masked local copy of the table in `{BUNDLE_DIR}/over/`; `nearby-gushim` still calls over.org.il for parcel locations). Call over.org.il only through that script (no curl, browser or MCP to it) and do not set or unset `OVER_*` environment variables.
 BLOCKED sources of transaction prices: nadlan.gov.il, `scripts/nadlan/*`, the secapp.taxes.gov.il deal search, sold-price or deal-history pages on any site, and any page that shows the subject's sale. These would reveal the subject's price and neighbours' later deals.
 If you see the subject's sale price anyway (for example in a search snippet): do not use it, set `exposure.saw_subject_price` to true with a note on where it appeared, and carry on."""
 
@@ -114,10 +116,58 @@ def _write_json(path, obj):
         json.dump(obj, fh, ensure_ascii=False, indent=2)
 
 
+def over_dbs(bundle_dir):
+    """The bundle's masked over.org.il copies (base, delta), in reading order."""
+    d = os.path.join(bundle_dir, "over")
+    return [os.path.join(d, n) for n in ("base.sqlite", "delta.sqlite")
+            if os.path.isfile(os.path.join(d, n))]
+
+
+def write_over(corpus, target, out_dir, mode="past", shared_base=None):
+    """Masked local copy of the over.org.il deal table for one target: deals strictly before
+    its sale date. shared_base=(path, d_min): a copy of all deals before d_min (<= every
+    target's date), hard-linked here so a run stores it once; this bundle then gets only the
+    deals in [d_min, sale date) as delta.sqlite."""
+    if not corpus.get("over_db"):
+        return []
+    if mode != "past":
+        raise ValueError("an over.org.il deal table (corpus over_db) needs mask mode 'past'")
+    od = _over_client()
+    vdate = target["sale_date"]
+    d = os.path.join(out_dir, "over")
+    os.makedirs(d, exist_ok=True)
+    base = os.path.join(d, "base.sqlite")
+    if shared_base:
+        src, d_min = shared_base
+        if d_min > vdate:
+            raise ValueError("shared over base %s is after target date %s" % (d_min, vdate))
+        if os.path.exists(base):
+            os.remove(base)
+        try:
+            os.link(src, base)
+        except OSError:
+            shutil.copyfile(src, base)
+        od.write_masked(corpus["over_db"], os.path.join(d, "delta.sqlite"), d_min, vdate)
+    else:
+        od.write_masked(corpus["over_db"], base, None, vdate)
+    for f in over_dbs(out_dir):
+        con = sqlite3.connect("file:%s?mode=ro" % f, uri=True)
+        last = con.execute("SELECT MAX(date) FROM deals").fetchone()[0]
+        con.close()
+        if last and last >= vdate:
+            raise M.LeakError("over copy %s has deals dated %s >= %s" % (f, last, vdate))
+    return over_dbs(out_dir)
+
+
+def _over_client():
+    from backtest import over_source
+    return over_source.client()
+
+
 def build_bundle(corpus, target, out_dir, mode="past", tools="full", skill_path=None,
-                 output_path=None, write_prompt=True):
+                 output_path=None, write_prompt=True, over_base=None):
     """write_prompt=False (used by `prepare`) leaves no prompt.md in the bundle: the per-run
-    prompts are authoritative."""
+    prompts are authoritative. over_base: see write_over."""
     _tools_rules(tools, "")  # validate early
     out_dir = os.path.abspath(out_dir)
     os.makedirs(os.path.join(out_dir, "exports"), exist_ok=True)
@@ -158,6 +208,8 @@ def build_bundle(corpus, target, out_dir, mode="past", tools="full", skill_path=
                      for (g, p), v in sorted(corpus["geometry"].items()) if g in scope_gushim],
         "mask_mode": mode,
     }
+    if write_over(corpus, target, out_dir, mode, over_base):
+        context["over_deals_local"] = True
     _write_json(os.path.join(out_dir, "context.json"), context)
     if cbs:
         os.makedirs(os.path.join(out_dir, "cbs"), exist_ok=True)

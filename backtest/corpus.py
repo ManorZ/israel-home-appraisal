@@ -51,7 +51,11 @@ def load_corpus(path):
             "cbs_district": m.get("cbs_district"),
         })
     cbs = cfg.get("cbs")
+    over_db = cfg.get("over_db")
+    if over_db and not os.path.isabs(over_db):
+        over_db = os.path.join(root, over_db)
     return {
+        "over_db": os.path.abspath(over_db) if over_db else None,
         "root": root,
         "config_path": path,
         "export_files": sorted(set(os.path.abspath(f) for f in files)),
