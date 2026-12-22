@@ -21,6 +21,9 @@ Subcommands (standard library only; network access to https://www.over.org.il):
   parcel --gush G --parcel P
       Deal rows of one parcel.
 
+Environment: OVER_API_KEY (Bearer key from the over.org.il team: higher quota than anonymous
+use, which the server throttles with HTTP 429), OVER_MIN_INTERVAL (seconds between requests,
+default 1.0), OVER_CACHE_DIR (cache raw responses on disk; for bulk jobs).
 Backtests: when OVER_DEALS_CUTOFF=YYYY-MM-DD is set, every query ends the day before it and
 rows on or after it are dropped; OVER_DEALS_EXCLUDE="G-P-S@YYYY-MM-DD,..." drops those deals.
 Exit 0 = ok, 1 = no data, 2 = usage or network error.
@@ -58,6 +61,16 @@ def _throttle():
     _last_call[0] = time.monotonic()
 
 
+def _cache_path(url):
+    """OVER_CACHE_DIR: keep raw responses on disk so an interrupted bulk job resumes."""
+    d = os.environ.get("OVER_CACHE_DIR")
+    if not d:
+        return None
+    import hashlib
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, hashlib.sha256(url.encode("utf-8")).hexdigest() + ".json")
+
+
 def _get(path, params, fetch=None, retries=6):
     """GET with a polite pace (one request per OVER_MIN_INTERVAL seconds) and backoff on
     429/5xx (Retry-After when the server sends it, else 5, 10, 20, 40, 60 s)."""
@@ -65,13 +78,26 @@ def _get(path, params, fetch=None, retries=6):
     url = "%s%s?%s" % (BASE, path, q)
     if fetch is not None:
         return fetch(url)
+    cache = _cache_path(url)
+    if cache and os.path.exists(cache):
+        with open(cache, encoding="utf-8") as fh:
+            return json.load(fh)
+    headers = {"User-Agent": UA, "Accept": "application/json"}
+    if os.environ.get("OVER_API_KEY"):
+        headers["Authorization"] = "Bearer " + os.environ["OVER_API_KEY"]
     last = None
     for i in range(retries):
         _throttle()
-        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+        req = urllib.request.Request(url, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
-                return json.loads(r.read().decode("utf-8"))
+                data = json.loads(r.read().decode("utf-8"))
+            if cache:
+                tmp = cache + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as fh:
+                    json.dump(data, fh, ensure_ascii=False)
+                os.replace(tmp, cache)
+            return data
         except urllib.error.HTTPError as e:
             last = e
             if e.code in (429, 502, 503, 504) and i < retries - 1:

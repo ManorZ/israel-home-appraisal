@@ -186,6 +186,7 @@ def cmd_build_over(a):
         print("error: %s already holds a corpus" % root, file=sys.stderr)
         return 2
     from backtest import over_source
+    os.environ.setdefault("OVER_CACHE_DIR", root + ".over-cache")  # resume after 429s
     over_source.build_over_corpus(root, a.since, a.until, a.markets, a.seed, a.base_corpus,
                                   a.radius_km, a.max_proxies)
     return 0

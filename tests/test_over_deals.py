@@ -132,6 +132,29 @@ class OverDeals(unittest.TestCase):
         self.assertTrue(g["gushim"][0]["is_subject_gush"])
         self.assertTrue(all("fields=identity%2Cpoint" in u for u in self.fake.urls if "lookup" in u))
 
+    def test_disk_cache_and_key_header(self):
+        os.environ["OVER_CACHE_DIR"] = os.path.join(self.tmp.name, "cache")
+        os.environ["OVER_API_KEY"] = "k123"
+        seen = []
+
+        class R:
+            def __init__(self, body):
+                self.body = body
+            def read(self):
+                return self.body
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+
+        def fake_open(req, timeout=60):
+            seen.append(req.get_header("Authorization"))
+            return R(b'{"data": [], "total": 0}')
+        with mock.patch.object(self.m.urllib.request, "urlopen", fake_open):
+            self.m._get("/api/deals/search", {"gush": 1})
+            self.m._get("/api/deals/search", {"gush": 1})
+        self.assertEqual(seen, ["Bearer k123"])  # second call served from the cache
+
     def test_usage(self):
         with mock.patch("sys.stderr"):
             self.assertEqual(self.m.main(["deals"], fetch=self.fake), 2)
