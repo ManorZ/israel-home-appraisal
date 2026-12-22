@@ -209,6 +209,12 @@ def _other_target_path(path, root_forms, own_slug):
     top = parts[0]
     if top == own_slug or top.startswith("skill-"):
         return False
+    # only a folder that exists under the run root can hold another target's data; a path
+    # into a non-existent <root>/<x> comes from resolving a relative path against the wrong
+    # cwd (the agent's shell keeps an earlier `cd` across tool calls)
+    roots = [f for f in root_forms if os.path.isdir(f)]
+    if roots and not any(os.path.isdir(os.path.join(r, top)) for r in roots):
+        return False
     return len(parts) >= 2 or "." not in top
 
 

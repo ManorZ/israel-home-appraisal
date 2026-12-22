@@ -241,6 +241,17 @@ class PathAuditTests(unittest.TestCase):
         self.assertTrue(any(e["reason"] == "run_root_path" and e["tool"] == "Bash"
                             for e in r["evidence"]))
 
+    def test_nonexistent_top_folder_under_real_root_not_flagged(self):
+        with tempfile.TemporaryDirectory() as root:
+            own = os.path.join(root, "g1-p1-s0-2026-01-01", "with_skill", "run-1")
+            os.makedirs(own)
+            os.makedirs(os.path.join(root, "g2-p2-s0-2026-01-02", "bundle"))
+            def run(cmd):
+                return S.leak_audit(jl(use("Bash", {"command": cmd})), "/secret/corpus", [], ACTUAL,
+                                    est(), D, "full", None, own, run_root=root)["leak"]
+            self.assertNotIn("run_root_path", run("grep x ../../../bundle/cbs/60300.csv"))
+            self.assertIn("run_root_path", run("cat ../../../g2-p2-s0-2026-01-02/bundle/context.json"))
+
     def test_bash_dotdot_manifest_not_flagged(self):
         r = paudit(jl(use("Bash", {"command": "cat ../../../manifest.json"})))
         self.assertNotIn("run_root_path", r["leak"])
@@ -547,6 +558,7 @@ class RunTests(unittest.TestCase):
         t = jl(use("Read", {"file_path": kp}), res("{}"))
         self.run_dir("t1", "with_skill", est(mu=4_400_000), transcript=t)
         t2 = jl(use("Bash", {"command": "cat ../../../t2/bundle/context.json"}), res("{}"))
+        os.makedirs(os.path.join(self.root, "t2", "bundle"))  # the sibling target exists
         d2 = os.path.join(self.root, "t1", "with_skill", "run-2")
         os.makedirs(os.path.join(d2, "outputs"))
         with open(os.path.join(d2, "transcript.jsonl"), "w") as fh:
