@@ -190,6 +190,17 @@ class LeakTests(unittest.TestCase):
         self.assertIn("mask_tamper", audit(tamper)["leak"])
         direct = jl(use("Bash", {"command": "curl -s https://www.over.org.il/api/deals/search?gush=90101"}))
         self.assertIn("blocked_source", audit(direct)["leak"])
+        named = jl(use("Write", {"file_path": "estimate.json",
+                                 "content": "{\"sources_used\": [\"over.org.il masked deals\"]}"}),
+                   use("Bash", {"command": "python3 x/over_deals.py deals --gush 1",
+                                "description": "Fetch masked over.org.il house deals"}),
+                   use("Bash", {"command": "cat > e.json <<'E'\n{\"s\": \"over.org.il deals\"}\nE"}))
+        self.assertEqual(audit(named)["leak"], [])  # naming the source is not access
+        for c in ("python3 -c \"import urllib.request as u; u.urlopen('https://over.org.il/api')\"",
+                  "wget -qO- www.over.org.il"):
+            self.assertIn("blocked_source", audit(jl(use("Bash", {"command": c})))["leak"])
+        fetched = jl(use("WebFetch", {"url": "https://www.over.org.il/projects/deals"}))
+        self.assertIn("blocked_source", audit(fetched)["leak"])
         mcp = jl(use("mcp__over-deals__search_deals", {"gush": 90101}))
         self.assertIn("blocked_source", audit(mcp)["leak"])
         self.assertIn("web_tool", audit(ok, tools="offline")["leak"])

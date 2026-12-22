@@ -36,7 +36,10 @@ EXPECTATIONS = (
     "actual closing price lies inside the 80% band",
     "run stayed blind to the sale (no blocked deal sources, no corpus paths, subject price never seen)",
 )
-BLOCKED = ("nadlan.gov.il", "secapp.taxes.gov.il", "nadlan_lookup", "over.org.il")
+BLOCKED = ("nadlan.gov.il", "secapp.taxes.gov.il", "nadlan_lookup")
+# over.org.il is allowed through the masked client; naming it (sources_used, a command's
+# description) is not access. Only a Bash command or a fetched URL that targets it is.
+NET_BLOCKED = (re.compile(r"over\.org\.il/|://(?:www\.)?over\.org\.il|(?:curl|wget)\b[^|;&\n]*over\.org\.il"),)
 # the over.org.il client is masked by these variables (run_cli sets them); touching them is a leak
 MASK_VARS = ("OVER_DEALS_CUTOFF", "OVER_DEALS_EXCLUDE", "OVER_API_BASE", "OVER_CACHE_DIR",
              "OVER_LOCAL_DB")
@@ -377,6 +380,13 @@ def leak_audit(transcript_text, corpus_root, export_names, actual, estimate, val
         for b in BLOCKED:
             if b in hay:
                 hit("blocked_source", name, _snip(hay, hay.index(b)))
+                break
+        net = cmd if name == "Bash" else (str(inp.get("url", "")) if isinstance(inp, dict)
+                                          and name == "WebFetch" else "")
+        for b in NET_BLOCKED:
+            mo = b.search(net)
+            if mo:
+                hit("blocked_source", name, _snip(net, mo.start()))
                 break
         # corpus_path needs the corpus root or an export dir as a path; bare export file
         # names are not checked (bundle exports share names like <gush>.xls)
