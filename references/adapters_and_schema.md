@@ -467,6 +467,8 @@ function clean_tax_exports(raw_rows, scopes, statutory_caps):
 
 ## 4. Proxy Time-Trend Method (SKILL.md Phase 5B)
 
+`scripts/trend_check.py` implements steps 1–5 and the CBS columns of step 7 (period merge, fit, trim, smoothing, time factors with SE, CBS District/National over the same half-year means) and returns the local-vs-CBS verdict used by SKILL.md Phase 5B; the BMN diagnostic (step 6) and the cluster table (step 8) are still computed by hand when proxies are in play.
+
 Inputs: Phase 4-clean proxy deals (`source_role = "trend_proxy"`) plus the subject settlement's clean deals as their own cluster (they stay primary), filtered to the subject's dwelling nature (`מהות`) before any fit. A grouped deal passes only when every one of its natures matches.
 
 1. **Periods.** `period(d)` = `YYYYH1` (months 1–6) or `YYYYH2`. Merge thin periods at the start of the window into one leading period (e.g., the first year as one annual period) until it holds enough deals; never merge the latest period, which is `T`. Thin interior periods are left to the smoothing in step 4.
