@@ -36,22 +36,25 @@ def _pick_newest(found, n, max_per_gush):
 
 
 def _pick_random(found, n, max_per_gush, seed=0):
-    """Seeded shuffle of the eligible deals; `max_per_gush` caps picks per gush and no two
-    targets share a (gush, parcel)."""
+    """Seeded shuffle of the eligible deals; one target per market first (the widest mix of
+    settlements), then more per market only if n is not reached yet. `max_per_gush` caps
+    picks per gush and no two targets share a (gush, parcel)."""
     import random
     pool = list(found)
     random.Random(seed).shuffle(pool)
-    picked, per_gush, used = [], {}, set()
-    for d, mid in pool:
-        if (d["gush"], d["parcel"]) in used:
-            continue
-        if max_per_gush is not None and per_gush.get(d["gush"], 0) >= max_per_gush:
-            continue
-        picked.append((d, mid))
-        used.add((d["gush"], d["parcel"]))
-        per_gush[d["gush"]] = per_gush.get(d["gush"], 0) + 1
-        if len(picked) >= n:
-            break
+    picked, per_gush, used, markets = [], {}, set(), set()
+    for first_pass in (True, False):
+        for d, mid in pool:
+            if len(picked) >= n:
+                return picked
+            if (d["gush"], d["parcel"]) in used or (first_pass and mid in markets):
+                continue
+            if max_per_gush is not None and per_gush.get(d["gush"], 0) >= max_per_gush:
+                continue
+            picked.append((d, mid))
+            used.add((d["gush"], d["parcel"]))
+            markets.add(mid)
+            per_gush[d["gush"]] = per_gush.get(d["gush"], 0) + 1
     return picked
 
 

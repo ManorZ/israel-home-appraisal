@@ -83,6 +83,14 @@ class RandomTests(unittest.TestCase):
         self.assertTrue(all(v <= 2 for v in per.values()))
         self.assertEqual(len({(t["gush"], t["parcel"]) for t in a}), len(a))
 
+    def test_random_takes_one_per_market_first(self):
+        for seed in range(5):
+            a = sel(4, strategy="random", seed=seed, since="2024-01-01")
+            mids = [t["market_id"] for t in a]
+            n_markets = len({t["market_id"] for t in sel(50, strategy="random", seed=seed,
+                                                         since="2024-01-01")})
+            self.assertEqual(len(set(mids)), min(len(mids), n_markets))
+
     def test_random_seed_changes_pick(self):
         picks = {tuple(t["target_id"] for t in sel(3, strategy="random", seed=s, since="2024-01-01"))
                  for s in range(6)}
