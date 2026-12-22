@@ -115,9 +115,33 @@ class BundleTests(unittest.TestCase):
             a = json.load(fh)
         self.assertEqual(set(a), {"role", "asking_price", "renovations", "capex",
                                   "gush_scope_confirmed", "proxies_role",
-                                  "dwelling_count_source", "tools", "skip_phase8"})
+                                  "dwelling_count_source", "tools", "skip_phase8",
+                                  "govmap_tool"})
         self.assertEqual(a["tools"], "full")
         self.assertTrue(a["skip_phase8"])
+
+    def test_govmap_grant(self):
+        fake = os.path.join(self.btmp.name, "venv-python")
+        open(fake, "w").close()
+        old = os.environ.get("GOVMAP_PY")
+        os.environ["GOVMAP_PY"] = fake
+        try:
+            o4 = os.path.join(self.btmp.name, "b4")
+            B.build_bundle(self.corpus, self.target, o4)
+            with open(os.path.join(o4, "answers.json"), encoding="utf-8") as fh:
+                g = json.load(fh)["govmap_tool"]
+            self.assertEqual(g, {"installed": True, "approved": True, "python": fake})
+            self.assertIn(fake, B.render_prompt(self.out, self.target, tools="full"))
+            self.assertNotIn(fake, B.render_prompt(self.out, self.target, tools="offline"))
+            os.environ["GOVMAP_PY"] = fake + "-missing"
+            g = B.govmap_tool()
+            self.assertEqual(g, {"installed": False, "approved": False, "python": None})
+            self.assertNotIn("already installed", B.render_prompt(self.out, self.target))
+        finally:
+            if old is None:
+                os.environ.pop("GOVMAP_PY", None)
+            else:
+                os.environ["GOVMAP_PY"] = old
 
     def test_prompt_pins_method_ids(self):
         p = B.render_prompt(self.out, self.target)

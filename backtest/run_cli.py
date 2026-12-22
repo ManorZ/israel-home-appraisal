@@ -29,6 +29,13 @@ DISALLOWED = {
 DEFAULT_ALLOWED = ["Read", "Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch",
                    "Bash(python3:*)", "Bash(bash:*)", "Bash(ls:*)", "Bash(cat:*)"]
 
+def default_allowed():
+    """DEFAULT_ALLOWED plus the installed GovMap venv python (the prompt grants its use)."""
+    py = os.environ.get("GOVMAP_PY") or os.path.expanduser(
+        "~/.cache/israel-home-appraisal/govmap-venv/bin/python")
+    return DEFAULT_ALLOWED + (["Bash(%s:*)" % py] if os.path.isfile(py) else [])
+
+
 _LIVE = set()
 _LIVE_LOCK = threading.Lock()
 
@@ -57,22 +64,24 @@ def kill_live():
                     pass
 
 
-def build_argv(binary, prompt_text, tools, bundle_dir, skill_dir, allowed=None):
+def build_argv(binary, prompt_text, tools, bundle_dir, skill_dir, allowed=None, model=None):
     argv = [binary, "-p", prompt_text, "--output-format", "stream-json", "--verbose",
             "--permission-mode", "acceptEdits",
-            "--allowedTools", *(allowed if allowed else DEFAULT_ALLOWED),
+            "--allowedTools", *(allowed if allowed else default_allowed()),
             "--disallowedTools", *disallowed(tools), "--add-dir", bundle_dir]
     if skill_dir:
         argv += ["--add-dir", skill_dir]
+    if model:
+        argv += ["--model", model]
     return argv
 
 
-def run_one(run, bundle_dir, skill_dir, tools, timeout, allowed=None):
+def run_one(run, bundle_dir, skill_dir, tools, timeout, allowed=None, model=None):
     """run: {run_dir, prompt_text, ...}. Returns the timing dict (also written to timing.json)."""
     run_dir = run["run_dir"]
     os.makedirs(run_dir, exist_ok=True)
     binary = os.environ.get("BACKTEST_CLAUDE_BIN", "claude")
-    argv = build_argv(binary, run["prompt_text"], tools, bundle_dir, skill_dir, allowed)
+    argv = build_argv(binary, run["prompt_text"], tools, bundle_dir, skill_dir, allowed, model)
     timing = {}
     t0 = time.monotonic()
     try:
@@ -111,7 +120,7 @@ def _abs(base, p):
     return os.path.normpath(p if os.path.isabs(p) else os.path.join(base, p))
 
 
-def run_manifest(manifest_path, parallel=3, timeout=1800, allowed=None):
+def run_manifest(manifest_path, parallel=3, timeout=1800, allowed=None, model=None):
     manifest_path = os.path.abspath(manifest_path)
     root = os.path.dirname(manifest_path)
     with open(manifest_path, encoding="utf-8") as fh:
@@ -131,7 +140,7 @@ def run_manifest(manifest_path, parallel=3, timeout=1800, allowed=None):
     ex = ThreadPoolExecutor(max_workers=max(1, parallel))
     try:
         results = list(ex.map(
-            lambda j: run_one(j[0], j[1], j[2], man["tools"], timeout, allowed), jobs))
+            lambda j: run_one(j[0], j[1], j[2], man["tools"], timeout, allowed, model), jobs))
     finally:
         kill_live()
         ex.shutdown(wait=True, cancel_futures=True)

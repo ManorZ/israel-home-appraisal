@@ -99,7 +99,8 @@ def cmd_prepare(a):
     elif nonempty:
         print("warning: %s is not empty; --yes will need --force%s" % (
             root, "" if has_manifest else " and refuse anyway (no manifest.json: not a run root)"))
-    targets = T.select_targets(corpus, a.n, since=a.since, market=a.market)
+    targets = T.select_targets(corpus, a.n, since=a.since, market=a.market,
+                               strategy=a.strategy, max_per_gush=a.max_per_gush)
     k = len(targets) * len(configs) * a.reps
     per = 150 if a.tools == "offline" else 250
     print("agents = %d \u00d7 %d \u00d7 %d = %d" % (len(targets), len(configs), a.reps, k))
@@ -172,7 +173,7 @@ def cmd_run(a):
     if a.runner != "claude-cli":
         raise SystemExit("only --runner claude-cli is supported here; for the in-session "
                          "runner pass workflow_args.json to backtest/workflow.js")
-    run_cli.run_manifest(a.manifest, a.parallel, a.timeout, allowed=a.allow_tool)
+    run_cli.run_manifest(a.manifest, a.parallel, a.timeout, allowed=a.allow_tool, model=a.model)
     return 0
 
 
@@ -263,6 +264,8 @@ def main(argv=None):
     s.add_argument("--n", type=int, default=6)
     s.add_argument("--since")
     s.add_argument("--market")
+    s.add_argument("--strategy", choices=["newest", "spread"], default="spread")
+    s.add_argument("--max-per-gush", type=int, default=2)
     s.add_argument("--mask", choices=["past", "loo"], default="past")
     s.add_argument("--tools", choices=["full", "offline"], default="full")
     s.add_argument("--configs", default="with_skill")
@@ -280,6 +283,7 @@ def main(argv=None):
     s.add_argument("--timeout", type=int, default=1800)
     s.add_argument("--allow-tool", action="append", metavar="TOOL",
                    help="replaces the default --allowedTools list; repeat per tool")
+    s.add_argument("--model", help="passed to claude as --model MODEL (e.g. opus)")
     s.set_defaults(fn=cmd_run)
     s = sub.add_parser("score")
     s.add_argument("--run-root", required=True)

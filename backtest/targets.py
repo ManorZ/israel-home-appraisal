@@ -23,7 +23,61 @@ def _target(deal, market_id):
     }
 
 
-def select_targets(corpus, n, since=None, min_history=8, market=None):
+def _pick_newest(found, n, max_per_gush):
+    picked, per_gush = [], {}
+    for d, mid in found:
+        if max_per_gush is not None and per_gush.get(d["gush"], 0) >= max_per_gush:
+            continue
+        picked.append((d, mid))
+        per_gush[d["gush"]] = per_gush.get(d["gush"], 0) + 1
+        if len(picked) >= n:
+            break
+    return picked
+
+
+def _pick_spread(found, n, max_per_gush):
+    """Round-robin across markets (newest eligible deal first), then across gushim inside a
+    market; never two targets on one (gush, parcel); `max_per_gush` caps picks per gush."""
+    markets = {}
+    for d, mid in found:  # found is newest-first
+        markets.setdefault(mid, {}).setdefault(d["gush"], []).append(d)
+    # dicts keep insertion order = order of each market's / gush's newest deal
+    queues = [{"gushim": list(g.values()), "cursor": 0, "mid": mid} for mid, g in markets.items()]
+    picked, per_gush, used = [], {}, set()
+
+    def take(q):
+        gl = q["gushim"]
+        for off in range(len(gl)):
+            i = (q["cursor"] + off) % len(gl)
+            lst = gl[i]
+            if lst and max_per_gush is not None and per_gush.get(lst[0]["gush"], 0) >= max_per_gush:
+                continue
+            while lst and (lst[0]["gush"], lst[0]["parcel"]) in used:
+                lst.pop(0)
+            if lst:
+                q["cursor"] = (i + 1) % len(gl)
+                return lst.pop(0)
+        return None
+
+    progress = True
+    while len(picked) < n and progress:
+        progress = False
+        for q in queues:
+            if len(picked) >= n:
+                break
+            d = take(q)
+            if d is not None:
+                picked.append((d, q["mid"]))
+                used.add((d["gush"], d["parcel"]))
+                per_gush[d["gush"]] = per_gush.get(d["gush"], 0) + 1
+                progress = True
+    return picked
+
+
+def select_targets(corpus, n, since=None, min_history=8, market=None, strategy="newest",
+                   max_per_gush=None):
+    if strategy not in ("newest", "spread"):
+        raise ValueError("unknown strategy %r (expected 'newest' or 'spread')" % (strategy,))
     allowed = set(corpus["target_natures"])
     found = []
     for m in corpus["markets"]:
@@ -49,4 +103,8 @@ def select_targets(corpus, n, since=None, min_history=8, market=None):
             found.append((d, m["id"]))
     found.sort(key=lambda t: t[0]["key"])
     found.sort(key=lambda t: t[0]["sale_date"], reverse=True)
-    return [_target(d, mid) for d, mid in found[:n]]
+    pick = _pick_spread if strategy == "spread" else _pick_newest
+    chosen = pick(found, n, max_per_gush)
+    chosen.sort(key=lambda t: t[0]["key"])
+    chosen.sort(key=lambda t: t[0]["sale_date"], reverse=True)
+    return [_target(d, mid) for d, mid in chosen]
