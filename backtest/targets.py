@@ -35,6 +35,29 @@ def _pick_newest(found, n, max_per_gush):
     return picked
 
 
+def _pick_random(found, n, max_per_gush, seed=0):
+    """Seeded shuffle of the eligible deals; one target per market first (the widest mix of
+    settlements), then more per market only if n is not reached yet. `max_per_gush` caps
+    picks per gush and no two targets share a (gush, parcel)."""
+    import random
+    pool = list(found)
+    random.Random(seed).shuffle(pool)
+    picked, per_gush, used, markets = [], {}, set(), set()
+    for first_pass in (True, False):
+        for d, mid in pool:
+            if len(picked) >= n:
+                return picked
+            if (d["gush"], d["parcel"]) in used or (first_pass and mid in markets):
+                continue
+            if max_per_gush is not None and per_gush.get(d["gush"], 0) >= max_per_gush:
+                continue
+            picked.append((d, mid))
+            used.add((d["gush"], d["parcel"]))
+            markets.add(mid)
+            per_gush[d["gush"]] = per_gush.get(d["gush"], 0) + 1
+    return picked
+
+
 def _pick_spread(found, n, max_per_gush):
     """Round-robin across markets (newest eligible deal first), then across gushim inside a
     market; never two targets on one (gush, parcel); `max_per_gush` caps picks per gush."""
@@ -75,9 +98,11 @@ def _pick_spread(found, n, max_per_gush):
 
 
 def select_targets(corpus, n, since=None, min_history=8, market=None, strategy="newest",
-                   max_per_gush=None):
-    if strategy not in ("newest", "spread"):
-        raise ValueError("unknown strategy %r (expected 'newest' or 'spread')" % (strategy,))
+                   max_per_gush=None, seed=0, exclude=()):
+    """exclude: target ids ("G-P-S@date") never to pick (e.g. an earlier run's targets)."""
+    if strategy not in ("newest", "spread", "random"):
+        raise ValueError("unknown strategy %r (expected 'newest', 'spread' or 'random')" % (strategy,))
+    exclude = set(exclude or ())
     allowed = set(corpus["target_natures"])
     found = []
     for m in corpus["markets"]:
@@ -98,13 +123,18 @@ def select_targets(corpus, n, since=None, min_history=8, market=None, strategy="
                 continue
             if since is not None and d["sale_date"] < since:
                 continue
+            if "%d-%d-%d@%s" % (d["gush"], d["parcel"], d["sub_parcel"], d["sale_date"]) in exclude:
+                continue
             if sum(1 for x in whole_dates if x < d["sale_date"]) < min_history:
                 continue
             found.append((d, m["id"]))
     found.sort(key=lambda t: t[0]["key"])
     found.sort(key=lambda t: t[0]["sale_date"], reverse=True)
-    pick = _pick_spread if strategy == "spread" else _pick_newest
-    chosen = pick(found, n, max_per_gush)
+    if strategy == "random":
+        chosen = _pick_random(found, n, max_per_gush, seed)
+    else:
+        pick = _pick_spread if strategy == "spread" else _pick_newest
+        chosen = pick(found, n, max_per_gush)
     chosen.sort(key=lambda t: t[0]["key"])
     chosen.sort(key=lambda t: t[0]["sale_date"], reverse=True)
     return [_target(d, mid) for d, mid in chosen]

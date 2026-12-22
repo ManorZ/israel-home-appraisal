@@ -125,6 +125,9 @@ def validate_estimate(obj, target_id):
                 and isinstance(t.get("periods_used"), list)
                 and all(_date(p, "m") for p in t["periods_used"])):
             errs.append("time_index must be {source: str, periods_used: [YYYY-MM, ...]}")
+        elif "local_check" in t and t["local_check"] is not None and not (
+                isinstance(t["local_check"], dict) and isinstance(t["local_check"].get("verdict"), str)):
+            errs.append("time_index.local_check must be an object with a string verdict")
     if "orthophoto_year" in obj and obj["orthophoto_year"] is not None and not _int(obj["orthophoto_year"]):
         errs.append("orthophoto_year must be an int or null")
     if "exposure" in obj:

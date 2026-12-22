@@ -21,6 +21,8 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from backtest.bundle import _bundle_has_cbs
+
 DISALLOWED = {
     "full": ["WebFetch(domain:nadlan.gov.il)", "WebFetch(domain:www.nadlan.gov.il)",
              "WebFetch(domain:secapp.taxes.gov.il)"],
@@ -40,8 +42,15 @@ _LIVE = set()
 _LIVE_LOCK = threading.Lock()
 
 
-def disallowed(tools):
-    return list(DISALLOWED[tools]) + ["Skill"]
+CBS_DENY = ["WebFetch(domain:cbs.gov.il)", "WebFetch(domain:www.cbs.gov.il)",
+            "WebFetch(domain:api.cbs.gov.il)"]
+
+
+def disallowed(tools, cbs_in_bundle=False):
+    """cbs_in_bundle: the bundle carries the time-honest CBS series, so live CBS is denied
+    (curl to it is caught by the leak audit as `cbs_online`)."""
+    extra = CBS_DENY if cbs_in_bundle and tools == "full" else []
+    return list(DISALLOWED[tools]) + extra + ["Skill"]
 
 
 def live_count():
@@ -66,14 +75,37 @@ def kill_live():
 
 def build_argv(binary, prompt_text, tools, bundle_dir, skill_dir, allowed=None, model=None):
     argv = [binary, "-p", prompt_text, "--output-format", "stream-json", "--verbose",
-            "--permission-mode", "acceptEdits",
+            "--permission-mode", "acceptEdits", "--strict-mcp-config",
             "--allowedTools", *(allowed if allowed else default_allowed()),
-            "--disallowedTools", *disallowed(tools), "--add-dir", bundle_dir]
+            "--disallowedTools", *disallowed(tools, _bundle_has_cbs(bundle_dir)),
+            "--add-dir", bundle_dir]
     if skill_dir:
         argv += ["--add-dir", skill_dir]
     if model:
         argv += ["--model", model]
     return argv
+
+
+def over_env(bundle_dir):
+    """Mask for the skill's over.org.il client: no deal on or after the valuation date, and
+    never the subject's own sale (scripts/over/over_deals.py reads these)."""
+    try:
+        with open(os.path.join(bundle_dir, "context.json"), encoding="utf-8") as fh:
+            ctx = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    d = ctx.get("valuation_date")
+    s = ctx.get("subject") or {}
+    if not d:
+        return {}
+    env = {"OVER_DEALS_CUTOFF": d}
+    from backtest.bundle import over_dbs
+    dbs = over_dbs(bundle_dir)
+    if dbs:
+        env["OVER_LOCAL_DB"] = os.pathsep.join(dbs)
+    if s.get("gush") is not None and s.get("parcel") is not None:
+        env["OVER_DEALS_EXCLUDE"] = "%d-%d-%d@%s" % (s["gush"], s["parcel"], s.get("sub_parcel") or 0, d)
+    return env
 
 
 def run_one(run, bundle_dir, skill_dir, tools, timeout, allowed=None, model=None):
@@ -82,12 +114,14 @@ def run_one(run, bundle_dir, skill_dir, tools, timeout, allowed=None, model=None
     os.makedirs(run_dir, exist_ok=True)
     binary = os.environ.get("BACKTEST_CLAUDE_BIN", "claude")
     argv = build_argv(binary, run["prompt_text"], tools, bundle_dir, skill_dir, allowed, model)
+    env = dict(os.environ)
+    env.update(over_env(bundle_dir))
     timing = {}
     t0 = time.monotonic()
     try:
         with open(os.path.join(run_dir, "transcript.jsonl"), "wb") as out:
             proc = subprocess.Popen(argv, cwd=run_dir, stdout=out, stderr=subprocess.PIPE,
-                                    start_new_session=True)
+                                    start_new_session=True, env=env)
             with _LIVE_LOCK:
                 _LIVE.add(proc)
             try:

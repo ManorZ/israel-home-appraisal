@@ -500,6 +500,20 @@ class RunnerTests(Base):
     def test_disallowed_lists(self):
         self.assertIn("WebSearch", run_cli.disallowed("offline"))
         self.assertEqual(len(run_cli.disallowed("full")), 4)
+        import tempfile as _t
+        with _t.TemporaryDirectory() as d:
+            self.assertEqual(run_cli.over_env(d), {})
+            with open(os.path.join(d, "context.json"), "w", encoding="utf-8") as fh:
+                json.dump({"valuation_date": "2026-05-10",
+                           "subject": {"gush": 7790, "parcel": 235, "sub_parcel": 1}}, fh)
+            self.assertEqual(run_cli.over_env(d), {"OVER_DEALS_CUTOFF": "2026-05-10",
+                                                   "OVER_DEALS_EXCLUDE": "7790-235-1@2026-05-10"})
+            argv = run_cli.build_argv("claude", "p", "full", d, None)
+            self.assertIn("--strict-mcp-config", argv)
+        withcbs = run_cli.disallowed("full", cbs_in_bundle=True)
+        self.assertIn("WebFetch(domain:api.cbs.gov.il)", withcbs)
+        self.assertIn("Skill", withcbs)
+        self.assertNotIn("WebFetch(domain:api.cbs.gov.il)", run_cli.disallowed("offline", True))
 
 
 class WorkflowTests(unittest.TestCase):

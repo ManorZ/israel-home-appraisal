@@ -87,7 +87,7 @@ p5a_lot_eq_built_exclude	S	Exclude those from every built-area-dependent use (M1
 p5a_ybr_def	S	`t2.year_built < t1.year_built`, regardless of whether built area changed	YEAR_BUILT_REGRESSION condition
 p5a_ybr_flag	S	tag it `YEAR_BUILT_REGRESSION`	Flag name
 p5a_ybr_exclusions	S	Exclude flagged records from unadjusted age/renovation comparisons, M4 repeat-sales CAGR, and M5 depreciation until manually verified.	YBR exclusion scope
-p5b_trigger	S	Mandatory when density is Sparse, recommended when Moderate, optional when Dense or when the user supplies proxy gushim	Proxy trigger follows the density tier (c3 #16)
+p5b_trigger	S	mandatory when density is Sparse, recommended when Moderate, optional when Dense or when the user supplies proxy gushim	Proxy trigger follows the density tier (c3 #16)
 p5b_proxy_count	S	exports from 2–4 nearby/comparable gushim	Phase 5B proxy count 2-4
 p5b_no_mix	S	do **not** mix high-rise condo gushim with detached village homes	Category-matched proxies
 p5b_source_role	S	`source_role = "trend_proxy"` and `cluster_id = gush`	Proxy tags
@@ -350,7 +350,7 @@ density_one_tier	S	checked in order (Dense, then Moderate, then Sparse), so ever
 density_dense_m6	S	enable Hedonic OLS (M6) only if $n \ge 25$ and collinearity passes	Dense does not imply M6 (c3 #16)
 density_proxy_dense	S	Proxy time-trend is optional.	Dense: proxy optional (c3 #16)
 density_proxy_moderate	S	Proxy time-trend is recommended.	Moderate: proxy recommended (c3 #16)
-density_proxy_sparse	S	The **Proxy-Gush Time-Trend Protocol** (Phase 5) is mandatory	Sparse: proxy mandatory (c3 #16)
+density_proxy_sparse	S	The **Proxy-Gush Time-Trend Protocol** (Phase 5B, with proxy gushim) is mandatory	Sparse: proxy mandatory (c3 #16)
 edge_one_deal	S	**One local recent deal ($n = 1$):** M1 needs $\ge 2$ deals, so deactivate M1	n=1: M1 off + Low-Sample warning (c3 #16)
 edge_zero_deals_peer_check	S	use them for absolute price only after user approval and the price-level check of the Phase 5B Strict Separation Rule (otherwise trend-only)	n=0 peers need approval + level check (c3 #18)
 p5b_trend_only	S	Otherwise use them **solely** to estimate the time slope	Unapproved / level-gap peers are trend-only (c3 #18)
@@ -496,3 +496,14 @@ phase1_nadlan_tools	S	`scripts/nadlan/crosscheck.py` compares the subject with t
 phase1_nadlan_no_bypass	S	**When nadlan's anti-bot check hides the deals (`deals_status: needs_browser`):** do not try to get past it.	c18: the anti-bot check is never circumvented
 phase1_nadlan_letters_to_user	S	A plain number that nadlan lists only with letters (`12א`, `12ב`) goes to the user; never pick a letter yourself.	c18: lettered address variants are the user's call
 schema_nadlan_gate1	A	Gate 1 needs `done` + `pass`, `no_deals` or `waived_by_user`, with the address matching.	c18: Gate 1 requires the nadlan cross-check
+p5b_local_trend_mandatory	S	**Local trend check (mandatory for Category A/B, with or without proxy gushim):**	Local curve vs CBS check runs for houses even without proxies (c21)
+p5b_trend_script	S	`python3 scripts/trend_check.py --deals <deals.csv>	Bundled trend script is the way to run the check (c21)
+p5b_diverge_base	S	`diverge`: time-adjust with `Base`	Divergent local curve switches the time mode to Base (c21)
+cbs_published_by_vdate	S	**Published by the valuation date:**	Retrospective valuations use only index periods published by then (c21)
+m1_subject_anchoring	S	**Subject-specific anchoring in M1 (do not regress to the pool median):**	Subject outside comp range is anchored on similar comps (c21)
+sigma_floors	S	is at least 8% of $\mu$ (Dense), 12% (Moderate) or 15% (Sparse)	Uncertainty floors by density tier (c21)
+sigma_extra_terms	S	**Uncertainty terms and floors (after the Law of Total Variance):**	Extra sigma terms added in quadrature (c21)
+over_tool_adapter	S	**Bundled deal-data tool (`fetch_tax_deals`, neighbouring gushim):**	over.org.il client is the live deal source (c22)
+over_nearby_gushim	S	**Neighbouring gushim (when `scripts/over/over_deals.py` is available):**	Nearby gushim listed and classified primary vs trend proxy (c22)
+over_primary_no_nature	S	fetch the primary gushim with **no** `--nature` filter	Primary gushim keep split rows of other natures (c22)
+over_data_end	S	flag `DATA_END_EXTRAPOLATION` with the gap in months	Comps past the data end are extrapolated and flagged (c22)

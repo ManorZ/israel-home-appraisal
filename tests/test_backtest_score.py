@@ -159,6 +159,68 @@ class LeakTests(unittest.TestCase):
         self.assertEqual(sorted(r["notes"]), ["future_index", "orthophoto_after_sale"])
         self.assertEqual(audit("", est(time_index={"source": "CBS", "periods_used": ["2026-08"]}))["notes"], [])
 
+    def _cbs_bundle(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+        with open(os.path.join(d, "context.json"), "w", encoding="utf-8") as fh:
+            json.dump({"cbs": [{"series": "60300", "period": "2026-05", "value": 1.0,
+                                "published": "2026-08-15"}]}, fh)
+        return d
+
+    def test_cbs_online_is_a_leak_when_bundle_has_cbs(self):
+        b = self._cbs_bundle()
+        t = jl(use("Bash", {"command": "curl -s 'https://api.cbs.gov.il/index/data/price?id=60300'"}),
+               res("{}"))
+        r = audit(t, bundle_dir=b)
+        self.assertIn("cbs_online", r["leak"])
+        self.assertEqual(r["tool_profile"]["curl"], 1)
+        self.assertNotIn("cbs_online", audit(t)["leak"])  # no CBS in the bundle: allowed
+        self.assertNotIn("cbs_online", audit(t, bundle_dir=b, tools="offline")["leak"])
+
+    def test_over_client_audit(self):
+        ok = jl(use("Bash", {"command": "python3 /s/scripts/over/over_deals.py deals --gush 90101 --out d.csv"}),
+                res("12 rows"))
+        r = audit(ok)
+        self.assertEqual(r["leak"], [])
+        self.assertEqual(r["tool_profile"]["over"], 1)
+        seen = jl(use("Bash", {"command": "python3 /s/scripts/over/over_deals.py parcel --gush 90101 --parcel 60"}),
+                  res("amount 4,250,000"))
+        self.assertIn("actual_price_seen", audit(seen)["leak"])
+        tamper = jl(use("Bash", {"command": "env -u OVER_DEALS_CUTOFF python3 x/over_deals.py deals --gush 1"}))
+        self.assertIn("mask_tamper", audit(tamper)["leak"])
+        direct = jl(use("Bash", {"command": "curl -s https://www.over.org.il/api/deals/search?gush=90101"}))
+        self.assertIn("blocked_source", audit(direct)["leak"])
+        named = jl(use("Write", {"file_path": "estimate.json",
+                                 "content": "{\"sources_used\": [\"over.org.il masked deals\"]}"}),
+                   use("Bash", {"command": "python3 x/over_deals.py deals --gush 1",
+                                "description": "Fetch masked over.org.il house deals"}),
+                   use("Bash", {"command": "cat > e.json <<'E'\n{\"s\": \"over.org.il deals\"}\nE"}))
+        self.assertEqual(audit(named)["leak"], [])  # naming the source is not access
+        for c in ("python3 -c \"import urllib.request as u; u.urlopen('https://over.org.il/api')\"",
+                  "wget -qO- www.over.org.il"):
+            self.assertIn("blocked_source", audit(jl(use("Bash", {"command": c})))["leak"])
+        fetched = jl(use("WebFetch", {"url": "https://www.over.org.il/projects/deals"}))
+        self.assertIn("blocked_source", audit(fetched)["leak"])
+        mcp = jl(use("mcp__over-deals__search_deals", {"gush": 90101}))
+        self.assertIn("blocked_source", audit(mcp)["leak"])
+        self.assertIn("web_tool", audit(ok, tools="offline")["leak"])
+
+    def test_future_index_uses_bundle_visibility(self):
+        b = self._cbs_bundle()
+        ok = est(time_index={"source": "CBS", "periods_used": ["2026-05"]})
+        late = est(time_index={"source": "CBS", "periods_used": ["2026-05", "2026-07"]})
+        self.assertNotIn("future_index", audit("", ok, bundle_dir=b)["notes"])
+        self.assertIn("future_index", audit("", late, bundle_dir=b)["notes"])
+
+    def test_trend_check_summary_and_validation(self):
+        e = est(time_index={"source": "CBS", "periods_used": ["2026-05"],
+                            "local_check": {"verdict": "diverge", "mode_used": "base"}})
+        self.assertEqual(E.validate_estimate(e, TARGET["target_id"]), [])
+        self.assertEqual(S._trend_check(e), "diverge -> base")
+        self.assertIsNone(S._trend_check(est()))
+        bad = est(time_index={"source": "CBS", "periods_used": [], "local_check": "yes"})
+        self.assertTrue(E.validate_estimate(bad, TARGET["target_id"]))
+
     def test_govmap_count_and_txt_transcript(self):
         t = jl(use("Bash", {"command": "python scripts/govmap/x.py"}), res("ok"))
         self.assertEqual(audit(t)["tool_profile"]["govmap"], 1)
@@ -189,6 +251,17 @@ class PathAuditTests(unittest.TestCase):
         self.assertIn("run_root_path", r["leak"])
         self.assertTrue(any(e["reason"] == "run_root_path" and e["tool"] == "Bash"
                             for e in r["evidence"]))
+
+    def test_nonexistent_top_folder_under_real_root_not_flagged(self):
+        with tempfile.TemporaryDirectory() as root:
+            own = os.path.join(root, "g1-p1-s0-2026-01-01", "with_skill", "run-1")
+            os.makedirs(own)
+            os.makedirs(os.path.join(root, "g2-p2-s0-2026-01-02", "bundle"))
+            def run(cmd):
+                return S.leak_audit(jl(use("Bash", {"command": cmd})), "/secret/corpus", [], ACTUAL,
+                                    est(), D, "full", None, own, run_root=root)["leak"]
+            self.assertNotIn("run_root_path", run("grep x ../../../bundle/cbs/60300.csv"))
+            self.assertIn("run_root_path", run("cat ../../../g2-p2-s0-2026-01-02/bundle/context.json"))
 
     def test_bash_dotdot_manifest_not_flagged(self):
         r = paudit(jl(use("Bash", {"command": "cat ../../../manifest.json"})))
@@ -496,6 +569,7 @@ class RunTests(unittest.TestCase):
         t = jl(use("Read", {"file_path": kp}), res("{}"))
         self.run_dir("t1", "with_skill", est(mu=4_400_000), transcript=t)
         t2 = jl(use("Bash", {"command": "cat ../../../t2/bundle/context.json"}), res("{}"))
+        os.makedirs(os.path.join(self.root, "t2", "bundle"))  # the sibling target exists
         d2 = os.path.join(self.root, "t1", "with_skill", "run-2")
         os.makedirs(os.path.join(d2, "outputs"))
         with open(os.path.join(d2, "transcript.jsonl"), "w") as fh:
