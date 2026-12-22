@@ -71,5 +71,31 @@ class SpreadTests(unittest.TestCase):
             sel(1, strategy="x")
 
 
+
+class RandomTests(unittest.TestCase):
+    def test_random_is_seeded_and_capped(self):
+        a = sel(5, strategy="random", seed=3, since="2024-01-01", max_per_gush=2)
+        b = sel(5, strategy="random", seed=3, since="2024-01-01", max_per_gush=2)
+        self.assertEqual([t["target_id"] for t in a], [t["target_id"] for t in b])
+        per = {}
+        for t in a:
+            per[t["gush"]] = per.get(t["gush"], 0) + 1
+        self.assertTrue(all(v <= 2 for v in per.values()))
+        self.assertEqual(len({(t["gush"], t["parcel"]) for t in a}), len(a))
+
+    def test_random_seed_changes_pick(self):
+        picks = {tuple(t["target_id"] for t in sel(3, strategy="random", seed=s, since="2024-01-01"))
+                 for s in range(6)}
+        self.assertGreater(len(picks), 1)
+
+    def test_exclude(self):
+        first = sel(2)
+        rest = sel(20, exclude={t["target_id"] for t in first})
+        self.assertFalse({t["target_id"] for t in first} & {t["target_id"] for t in rest})
+
+    def test_unknown_strategy(self):
+        with self.assertRaises(ValueError):
+            sel(2, strategy="bogus")
+
 if __name__ == "__main__":
     unittest.main()

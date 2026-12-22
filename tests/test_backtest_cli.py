@@ -500,6 +500,10 @@ class RunnerTests(Base):
     def test_disallowed_lists(self):
         self.assertIn("WebSearch", run_cli.disallowed("offline"))
         self.assertEqual(len(run_cli.disallowed("full")), 4)
+        withcbs = run_cli.disallowed("full", cbs_in_bundle=True)
+        self.assertIn("WebFetch(domain:api.cbs.gov.il)", withcbs)
+        self.assertIn("Skill", withcbs)
+        self.assertNotIn("WebFetch(domain:api.cbs.gov.il)", run_cli.disallowed("offline", True))
 
 
 class WorkflowTests(unittest.TestCase):

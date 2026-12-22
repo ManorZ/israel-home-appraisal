@@ -6,7 +6,10 @@ Config JSON (paths resolve relative to the config's directory, the corpus ``root
      "markets": [{"id": "mA", "settlement": "...", "expected_label": "...",
                   "scope": {"<gush>": "all" | [[lo, hi], ...]}, "proxies": [gush, ...]}],
      "caps": {"2024": 5000000},
-     "cbs": [{"period": "2026-01", "value": 123.4}] | null,
+     "cbs": [{"period": "2026-01", "value": 123.4, "series": "60300"}] | null,
+     "cbs_publication_lag_months": 3 | null,   # period P counts as published on day 15 of P+lag;
+                                               # without it: published on day 1 of P+1 (a point's own
+                                               # "published": "YYYY-MM-DD" wins over both)
      "geometry": [{"gush": 1, "parcel": 2, "lot_sqm": 500, "dwellings": 1}],
      "target_natures": ["..."],
      "addresses": [{"gush": 1, "parcel": 2, "address": "..."}]}
@@ -55,6 +58,7 @@ def load_corpus(path):
         "rows": rows,
         "caps": {int(y): float(v) for y, v in cfg.get("caps", {}).items()},
         "cbs": [dict(p) for p in cbs] if cbs else None,
+        "cbs_lag": cfg.get("cbs_publication_lag_months"),
         "geometry": {(int(g["gush"]), int(g["parcel"])):
                      {"lot_sqm": g["lot_sqm"], "dwellings": g.get("dwellings")}
                      for g in cfg.get("geometry", [])},

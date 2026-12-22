@@ -99,8 +99,15 @@ def cmd_prepare(a):
     elif nonempty:
         print("warning: %s is not empty; --yes will need --force%s" % (
             root, "" if has_manifest else " and refuse anyway (no manifest.json: not a run root)"))
+    exclude = set()
+    for path in a.exclude_from or []:
+        with open(path, encoding="utf-8") as fh:
+            exclude |= {t["target_id"] for t in json.load(fh).get("targets", [])}
     targets = T.select_targets(corpus, a.n, since=a.since, market=a.market,
-                               strategy=a.strategy, max_per_gush=a.max_per_gush)
+                               strategy=a.strategy, max_per_gush=a.max_per_gush,
+                               seed=a.seed, exclude=exclude, min_history=a.min_history)
+    if exclude:
+        print("excluded %d earlier target(s)" % len(exclude))
     k = len(targets) * len(configs) * a.reps
     per = 150 if a.tools == "offline" else 250
     print("agents = %d \u00d7 %d \u00d7 %d = %d" % (len(targets), len(configs), a.reps, k))
@@ -264,8 +271,13 @@ def main(argv=None):
     s.add_argument("--n", type=int, default=6)
     s.add_argument("--since")
     s.add_argument("--market")
-    s.add_argument("--strategy", choices=["newest", "spread"], default="spread")
+    s.add_argument("--strategy", choices=["newest", "spread", "random"], default="spread")
     s.add_argument("--max-per-gush", type=int, default=2)
+    s.add_argument("--seed", type=int, default=0, help="seed for --strategy random")
+    s.add_argument("--min-history", type=int, default=8,
+                   help="whole-unit market deals required before a target's sale date")
+    s.add_argument("--exclude-from", action="append",
+                   help="manifest.json of an earlier run whose targets are not picked again")
     s.add_argument("--mask", choices=["past", "loo"], default="past")
     s.add_argument("--tools", choices=["full", "offline"], default="full")
     s.add_argument("--configs", default="with_skill")

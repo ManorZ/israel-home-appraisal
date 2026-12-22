@@ -159,6 +159,40 @@ class LeakTests(unittest.TestCase):
         self.assertEqual(sorted(r["notes"]), ["future_index", "orthophoto_after_sale"])
         self.assertEqual(audit("", est(time_index={"source": "CBS", "periods_used": ["2026-08"]}))["notes"], [])
 
+    def _cbs_bundle(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+        with open(os.path.join(d, "context.json"), "w", encoding="utf-8") as fh:
+            json.dump({"cbs": [{"series": "60300", "period": "2026-05", "value": 1.0,
+                                "published": "2026-08-15"}]}, fh)
+        return d
+
+    def test_cbs_online_is_a_leak_when_bundle_has_cbs(self):
+        b = self._cbs_bundle()
+        t = jl(use("Bash", {"command": "curl -s 'https://api.cbs.gov.il/index/data/price?id=60300'"}),
+               res("{}"))
+        r = audit(t, bundle_dir=b)
+        self.assertIn("cbs_online", r["leak"])
+        self.assertEqual(r["tool_profile"]["curl"], 1)
+        self.assertNotIn("cbs_online", audit(t)["leak"])  # no CBS in the bundle: allowed
+        self.assertNotIn("cbs_online", audit(t, bundle_dir=b, tools="offline")["leak"])
+
+    def test_future_index_uses_bundle_visibility(self):
+        b = self._cbs_bundle()
+        ok = est(time_index={"source": "CBS", "periods_used": ["2026-05"]})
+        late = est(time_index={"source": "CBS", "periods_used": ["2026-05", "2026-07"]})
+        self.assertNotIn("future_index", audit("", ok, bundle_dir=b)["notes"])
+        self.assertIn("future_index", audit("", late, bundle_dir=b)["notes"])
+
+    def test_trend_check_summary_and_validation(self):
+        e = est(time_index={"source": "CBS", "periods_used": ["2026-05"],
+                            "local_check": {"verdict": "diverge", "mode_used": "base"}})
+        self.assertEqual(E.validate_estimate(e, TARGET["target_id"]), [])
+        self.assertEqual(S._trend_check(e), "diverge -> base")
+        self.assertIsNone(S._trend_check(est()))
+        bad = est(time_index={"source": "CBS", "periods_used": [], "local_check": "yes"})
+        self.assertTrue(E.validate_estimate(bad, TARGET["target_id"]))
+
     def test_govmap_count_and_txt_transcript(self):
         t = jl(use("Bash", {"command": "python scripts/govmap/x.py"}), res("ok"))
         self.assertEqual(audit(t)["tool_profile"]["govmap"], 1)

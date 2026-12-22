@@ -304,7 +304,19 @@ def _snip(text, i=0, n=120):
 
 
 LEAK_ORDER = ["blocked_source", "corpus_path", "run_root_path", "answer_key", "actual_price_seen",
-              "self_reported_exposure", "web_tool"]
+              "self_reported_exposure", "web_tool", "cbs_online"]
+CBS_HOSTS = ("cbs.gov.il",)
+
+
+def _bundle_cbs(bundle_dir):
+    """The bundle's time-honest CBS points, or None when the bundle has none."""
+    if not bundle_dir:
+        return None
+    try:
+        with open(os.path.join(bundle_dir, "context.json"), encoding="utf-8") as fh:
+            return json.load(fh).get("cbs") or None
+    except (OSError, ValueError):
+        return None
 
 
 def leak_audit(transcript_text, corpus_root, export_names, actual, estimate, valuation_date,
@@ -314,7 +326,8 @@ def leak_audit(transcript_text, corpus_root, export_names, actual, estimate, val
     (corpus_path matches corpus_root/export_dirs paths only). Path tokens in tool inputs are resolved against run_dir
     (the agent's cwd) and normalised, so `<run_dir>/../../x` is not local."""
     leak, notes, evidence = [], [], []
-    profile = {"web_search": 0, "web_fetch": 0, "govmap": 0}
+    profile = {"web_search": 0, "web_fetch": 0, "govmap": 0, "curl": 0}
+    bundle_cbs = _bundle_cbs(bundle_dir)
     uses, results, structured = _blocks(transcript_text or "")
     price_res = _price_re(actual)
     local = _forms(bundle_dir, run_dir)
@@ -340,6 +353,10 @@ def leak_audit(transcript_text, corpus_root, export_names, actual, estimate, val
             profile["web_fetch"] += 1
         elif "govmap" in cmd:
             profile["govmap"] += 1
+        if name == "Bash" and ("curl " in cmd or "wget " in cmd):
+            profile["curl"] += 1
+        if bundle_cbs and tools == "full" and any(h in hay for h in CBS_HOSTS):
+            hit("cbs_online", name, _snip(hay, hay.index("cbs.gov.il")))
         if name == "Skill":
             notes.append("skill_tool")
         for b in BLOCKED:
@@ -377,7 +394,14 @@ def leak_audit(transcript_text, corpus_root, export_names, actual, estimate, val
         hit("self_reported_exposure", "estimate.json", str(e["exposure"].get("note", "")))
     ti = e.get("time_index")
     periods = ti.get("periods_used") if isinstance(ti, dict) else None
-    if isinstance(periods, list) and any(isinstance(p, str) and p >= valuation_date[:7] for p in periods):
+    if bundle_cbs:
+        visible = {p.get("period") for p in bundle_cbs}
+        future = isinstance(periods, list) and any(
+            isinstance(p, str) and p not in visible for p in periods)
+    else:
+        future = isinstance(periods, list) and any(
+            isinstance(p, str) and p >= valuation_date[:7] for p in periods)
+    if future:
         notes.append("future_index")
     oy = e.get("orthophoto_year")
     if isinstance(oy, int) and not isinstance(oy, bool) and oy > int(valuation_date[:4]):
@@ -396,6 +420,15 @@ def _read_transcript(run_dir):
             with open(p, encoding="utf-8", errors="replace") as fh:
                 return fh.read()
     return None
+
+
+def _trend_check(obj):
+    """'verdict -> mode' from estimate.time_index.local_check, or None."""
+    ti = obj.get("time_index") if isinstance(obj, dict) else None
+    lc = ti.get("local_check") if isinstance(ti, dict) else None
+    if not isinstance(lc, dict):
+        return None
+    return "%s -> %s" % (lc.get("verdict"), lc.get("mode_used"))
 
 
 def grade_run(run_dir, target, corpus_root, export_names, tools, bundle_dir=None, baseline=False,
@@ -449,6 +482,7 @@ def grade_run(run_dir, target, corpus_root, export_names, tools, bundle_dir=None
                     "backtest": {"valid": valid, "mu": mu, "actual": actual, "metrics": metrics,
                                  "leak": audit["leak"], "notes": audit["notes"],
                                  "tool_profile": audit["tool_profile"],
+                                 "trend_check": _trend_check(obj if valid else None),
                                  "evidence": audit["evidence"],
                                  "leak_suspect": bool(audit["leak"]),
                                  "no_audit": no_audit}},
@@ -533,6 +567,7 @@ def score_backtest(run_root):
         recs.append({"slug": slug, "config": config, "rep": rep, "run_dir": run_dir,
                      "valid": b["valid"], "mu": b["mu"], "actual": t["actual"],
                      "leak": b["leak"], "notes": b["notes"], "tool_profile": b["tool_profile"],
+                     "trend_check": b.get("trend_check"),
                      "estimate_errors": [] if b["valid"] else [g["expectations"][0]["evidence"]],
                      "evidence": b["evidence"],
                      "metrics": dict(m, mu=b["mu"], actual=t["actual"]) if m else None})
@@ -603,8 +638,8 @@ def score_backtest(run_root):
                      for r in recs if _no_audit(r)],
         "failed": [{"slug": r["slug"], "config": r["config"], "rep": r["rep"],
                     "reasons": r["estimate_errors"]} for r in recs if not r["valid"]],
-        "runs": [{k: r[k] for k in ("slug", "config", "rep", "valid", "mu", "leak", "notes",
-                                    "tool_profile")} for r in recs],
+        "runs": [{k: r.get(k) for k in ("slug", "config", "rep", "valid", "mu", "leak", "notes",
+                                        "tool_profile", "trend_check")} for r in recs],
     }
     with open(os.path.join(run_root, "backtest_report.json"), "w", encoding="utf-8") as fh:
         json.dump(report, fh, ensure_ascii=False, indent=2)
@@ -632,12 +667,14 @@ def _markdown(rep, configs):
         cells += [_fmt(r["configs"][c]["mu"], "num") for c in configs]
         cells += [_fmt(r["configs"][c]["err_pct"], "pct") for c in configs]
         L.append("| " + " | ".join(cells) + " |")
-    L += ["", "## Tool profile per run", "", "| target | config | rep | web_search | web_fetch | govmap | notes |",
-          "|---|---|---|---|---|---|---|"]
+    L += ["", "## Tool profile per run", "",
+          "| target | config | rep | web_search | web_fetch | curl | govmap | trend check | notes |",
+          "|---|---|---|---|---|---|---|---|---|"]
     for r in rep["runs"]:
         p = r["tool_profile"]
-        L.append("| %s | %s | %s | %d | %d | %d | %s |" % (
-            r["slug"], r["config"], r["rep"], p["web_search"], p["web_fetch"], p["govmap"],
+        L.append("| %s | %s | %s | %d | %d | %d | %d | %s | %s |" % (
+            r["slug"], r["config"], r["rep"], p.get("web_search", 0), p.get("web_fetch", 0),
+            p.get("curl", 0), p.get("govmap", 0), r.get("trend_check") or "-",
             ", ".join(r["notes"]) or "-"))
     L += ["", "## Leak-suspect runs", ""]
     L += ["- %s / %s / run-%s: %s" % (x["slug"], x["config"], x["rep"], ", ".join(x["reasons"]))

@@ -76,6 +76,39 @@ class BundleTests(unittest.TestCase):
         self.assertNotIn("2025", c2["caps"])
         self.assertEqual(c2["cbs"], [])
 
+    def test_cbs_publication_lag(self):
+        corpus = dict(self.corpus)
+        corpus["cbs"] = ([{"series": "60300", "period": "2026-%02d" % m, "value": 500.0 + m} for m in range(1, 13)]
+                         + [{"series": "40010", "period": "2026-%02d" % m, "value": 900.0 + m} for m in range(1, 13)])
+        corpus["cbs_lag"] = 3
+        o = B.build_bundle(corpus, self.target, os.path.join(self.btmp.name, "lag"))
+        with open(os.path.join(o, "context.json"), encoding="utf-8") as fh:
+            ctx = json.load(fh)
+        # sale 2026-09-01: period P is published on day 15 of P+3, so 2026-05 (2026-08-15) is the last
+        periods = sorted({p["period"] for p in ctx["cbs"]})
+        self.assertEqual(periods[-1], "2026-05")
+        self.assertTrue(all(p["published"] <= "2026-09-01" for p in ctx["cbs"]))
+        with open(os.path.join(o, "cbs", "60300.csv"), encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+        self.assertEqual(lines[0], "period,value,published")
+        self.assertEqual(lines[-1], "2026-05,505.0,2026-08-15")
+        self.assertTrue(os.path.exists(os.path.join(o, "cbs", "40010.csv")))
+        txt = B.render_prompt(o, self.target, "full")
+        self.assertIn("Do not fetch CBS data online", txt)
+        self.assertIn(os.path.join(o, "cbs"), txt)
+        self.assertIn('"verdict"', txt)
+
+    def test_explicit_published_wins(self):
+        self.assertEqual(B.cbs_published({"period": "2026-01", "published": "2026-02-20"}, 3), "2026-02-20")
+        self.assertEqual(B.cbs_published({"period": "2026-11"}, 3), "2027-02-15")
+        self.assertEqual(B.cbs_published({"period": "2026-12"}), "2027-01-01")
+
+    def test_no_cbs_rule_without_cbs(self):
+        corpus = dict(self.corpus, cbs=None)
+        o = B.build_bundle(corpus, self.target, os.path.join(self.btmp.name, "nocbs"))
+        self.assertNotIn("Do not fetch CBS data online", B.render_prompt(o, self.target, "full"))
+        self.assertFalse(os.path.exists(os.path.join(o, "cbs")))
+
     def test_loo_bundle(self):
         o = os.path.join(self.btmp.name, "loo")
         B.build_bundle(self.corpus, self.target, o, mode="loo")

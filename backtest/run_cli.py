@@ -21,6 +21,8 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from backtest.bundle import _bundle_has_cbs
+
 DISALLOWED = {
     "full": ["WebFetch(domain:nadlan.gov.il)", "WebFetch(domain:www.nadlan.gov.il)",
              "WebFetch(domain:secapp.taxes.gov.il)"],
@@ -40,8 +42,15 @@ _LIVE = set()
 _LIVE_LOCK = threading.Lock()
 
 
-def disallowed(tools):
-    return list(DISALLOWED[tools]) + ["Skill"]
+CBS_DENY = ["WebFetch(domain:cbs.gov.il)", "WebFetch(domain:www.cbs.gov.il)",
+            "WebFetch(domain:api.cbs.gov.il)"]
+
+
+def disallowed(tools, cbs_in_bundle=False):
+    """cbs_in_bundle: the bundle carries the time-honest CBS series, so live CBS is denied
+    (curl to it is caught by the leak audit as `cbs_online`)."""
+    extra = CBS_DENY if cbs_in_bundle and tools == "full" else []
+    return list(DISALLOWED[tools]) + extra + ["Skill"]
 
 
 def live_count():
@@ -68,7 +77,8 @@ def build_argv(binary, prompt_text, tools, bundle_dir, skill_dir, allowed=None, 
     argv = [binary, "-p", prompt_text, "--output-format", "stream-json", "--verbose",
             "--permission-mode", "acceptEdits",
             "--allowedTools", *(allowed if allowed else default_allowed()),
-            "--disallowedTools", *disallowed(tools), "--add-dir", bundle_dir]
+            "--disallowedTools", *disallowed(tools, _bundle_has_cbs(bundle_dir)),
+            "--add-dir", bundle_dir]
     if skill_dir:
         argv += ["--add-dir", skill_dir]
     if model:

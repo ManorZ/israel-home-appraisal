@@ -13,11 +13,13 @@ and all outputs live outside the repo tree (for example
 
 1. **Corpus config** (JSON next to your exports; see `corpus.example.json`).
 2. **Prepare**
-   `python3 -m backtest prepare --corpus PATH --out RUN_ROOT [--n 6] [--since DATE] [--market ID] [--strategy newest|spread] [--max-per-gush 2] [--mask past|loo] [--tools full|offline] [--configs with_skill[,old_skill,without_skill]] [--baseline-ref REF] [--reps 1] [--parallel 3] [--run-id ID] [--yes]`
+   `python3 -m backtest prepare --corpus PATH --out RUN_ROOT [--n 6] [--since DATE] [--market ID] [--strategy newest|spread|random] [--max-per-gush 2] [--seed 0] [--min-history 8] [--exclude-from MANIFEST] [--mask past|loo] [--tools full|offline] [--configs with_skill[,old_skill,without_skill]] [--baseline-ref REF] [--reps 1] [--parallel 3] [--run-id ID] [--yes]`
    Target selection: `--strategy spread` (default) round-robins across markets (newest eligible
    deal first) and, inside a market, across gushim, never takes two targets on one (gush, parcel)
    and caps picks per gush with `--max-per-gush` (default 2, both strategies); `newest` is plain
-   newest-first. If fewer than `--n` targets qualify, it takes what exists. In full mode the bundle's
+   newest-first; `random` is a seeded shuffle (`--seed`) with the same per-gush cap and one target
+   per (gush, parcel). `--exclude-from` (repeatable) skips the targets of an earlier run's
+   manifest.json, so a new round is out of sample. If fewer than `--n` targets qualify, it takes what exists. In full mode the bundle's
    `answers.json` carries `govmap_tool` (`installed`, `approved`, `python`: `$GOVMAP_PY` or
    `~/.cache/israel-home-appraisal/govmap-venv/bin/python` when that file exists) and the prompt
    grants the installed GovMap tool; the runner then also allows that python via `Bash(...)`.
@@ -86,7 +88,12 @@ also be absolute. Every export file's directory is recorded in the manifest (`ex
 counts as corpus for the leak audit, like the corpus root.
 `exports` (globs of `.xls` Tax Authority exports), `markets[]` (`id`, `settlement`,
 `expected_label`, `scope` {gush: "all" | [[lo, hi]]}, `proxies` trend-only gushim), `caps`
-{year: exemption cap}, `cbs` (optional index series, cut to periods before D's month),
+{year: exemption cap}, `cbs` (optional index points `{series, period, value[, published]}`; a
+bundle gets only the points published by D: a point's own `published` date, else day 15 of
+period + `cbs_publication_lag_months` (CBS releases the dwelling index about 3 months after the
+period label), else day 1 of the next month; they are written to `context.json` and
+`cbs/<series>.csv`, live CBS is then denied (`WebFetch` rules) and a tool call to cbs.gov.il
+is the leak `cbs_online`), `cbs_publication_lag_months`,
 `geometry` (lot area, dwellings), `target_natures` (default: detached/semi-detached houses),
 `addresses`.
 
