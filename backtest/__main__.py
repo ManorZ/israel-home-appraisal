@@ -176,6 +176,21 @@ def cmd_prepare(a):
     return 0
 
 
+def cmd_build_over(a):
+    root = os.path.abspath(a.out)
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if root == repo or root.startswith(repo + os.sep):
+        print("error: --out is inside the skill repo; real deal data must stay outside it", file=sys.stderr)
+        return 2
+    if os.path.exists(os.path.join(root, "corpus.json")):
+        print("error: %s already holds a corpus" % root, file=sys.stderr)
+        return 2
+    from backtest import over_source
+    over_source.build_over_corpus(root, a.since, a.until, a.markets, a.seed, a.base_corpus,
+                                  a.radius_km, a.max_proxies)
+    return 0
+
+
 def cmd_run(a):
     if a.runner != "claude-cli":
         raise SystemExit("only --runner claude-cli is supported here; for the in-session "
@@ -264,6 +279,16 @@ def cmd_compare(a):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="python3 -m backtest")
     sub = p.add_subparsers(dest="cmd", required=True)
+    o = sub.add_parser("build-over-corpus", help="corpus of random recent house sales from over.org.il")
+    o.add_argument("--out", required=True, help="new corpus folder (outside the repo: real data)")
+    o.add_argument("--since", required=True)
+    o.add_argument("--until")
+    o.add_argument("--markets", type=int, default=30)
+    o.add_argument("--seed", type=int, default=0)
+    o.add_argument("--radius-km", type=float, default=1.5)
+    o.add_argument("--max-proxies", type=int, default=6)
+    o.add_argument("--base-corpus", help="corpus.json to copy caps and CBS series from")
+    o.set_defaults(fn=cmd_build_over)
     s = sub.add_parser("prepare")
     s.add_argument("--corpus", required=True)
     s.add_argument("--out", required=True)

@@ -23,7 +23,7 @@ If you see the subject's sale price anyway (for example in a search snippet): do
 TOOLS_OFFLINE = """Tools: offline mode. Use no web search, no web fetch, and no GovMap or nadlan tools. Use only the bundle and your own knowledge."""
 
 
-CBS_RULE = """CBS index: use the series in `{BUNDLE_DIR}/context.json` `cbs` (also as CSV files in `{BUNDLE_DIR}/cbs/`, one per series: 40010 = national, 60300 = Center district, and so on). They hold only the periods published by the valuation date. Do not fetch CBS data online (cbs.gov.il, api.cbs.gov.il): the live service shows periods published after the valuation date. Record the series and periods you used in `time_index`, and the Phase 5B local trend check result in `time_index.local_check` as {{"verdict": "agree|diverge|inconclusive|too_few_deals|not_run", "local_change": number or null, "cbs_district_change": number or null, "mode_used": "district|base|national|proxy|none"}}."""
+CBS_RULE = """CBS index: use the series in `{BUNDLE_DIR}/context.json` `cbs` (also as CSV files in `{BUNDLE_DIR}/cbs/`, one per series: 40010 = national; districts 60000 Jerusalem, 60100 North, 60200 Haifa, 60300 Center, 60400 Tel Aviv, 60500 South; the subject's district is `cbs_district_series` when given). They hold only the periods published by the valuation date. Do not fetch CBS data online (cbs.gov.il, api.cbs.gov.il): the live service shows periods published after the valuation date. Record the series and periods you used in `time_index`, and the Phase 5B local trend check result in `time_index.local_check` as {{"verdict": "agree|diverge|inconclusive|too_few_deals|not_run", "local_change": number or null, "cbs_district_change": number or null, "mode_used": "district|base|national|proxy|none"}}."""
 
 
 def cbs_published(point, lag=None):
@@ -153,6 +153,7 @@ def build_bundle(corpus, target, out_dir, mode="past", tools="full", skill_path=
         "proxies": proxies,
         "caps": {str(y): v for y, v in sorted(corpus["caps"].items()) if y <= year},
         "cbs": cbs,
+        "cbs_district_series": market.get("cbs_district"),
         "geometry": [{"gush": g, "parcel": p, "lot_sqm": v["lot_sqm"], "dwellings": v["dwellings"]}
                      for (g, p), v in sorted(corpus["geometry"].items()) if g in scope_gushim],
         "mask_mode": mode,

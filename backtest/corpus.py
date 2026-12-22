@@ -48,6 +48,7 @@ def load_corpus(path):
             "id": m["id"], "settlement": m.get("settlement", ""),
             "expected_label": m.get("expected_label", ""),
             "scope": m["scope"], "proxies": list(m.get("proxies", [])),
+            "cbs_district": m.get("cbs_district"),
         })
     cbs = cfg.get("cbs")
     return {
