@@ -13,7 +13,14 @@ and all outputs live outside the repo tree (for example
 
 1. **Corpus config** (JSON next to your exports; see `corpus.example.json`).
 2. **Prepare**
-   `python3 -m backtest prepare --corpus PATH --out RUN_ROOT [--n 6] [--since DATE] [--market ID] [--mask past|loo] [--tools full|offline] [--configs with_skill[,old_skill,without_skill]] [--baseline-ref REF] [--reps 1] [--parallel 3] [--run-id ID] [--yes]`
+   `python3 -m backtest prepare --corpus PATH --out RUN_ROOT [--n 6] [--since DATE] [--market ID] [--strategy newest|spread] [--max-per-gush 2] [--mask past|loo] [--tools full|offline] [--configs with_skill[,old_skill,without_skill]] [--baseline-ref REF] [--reps 1] [--parallel 3] [--run-id ID] [--yes]`
+   Target selection: `--strategy spread` (default) round-robins across markets (newest eligible
+   deal first) and, inside a market, across gushim, never takes two targets on one (gush, parcel)
+   and caps picks per gush with `--max-per-gush` (default 2, both strategies); `newest` is plain
+   newest-first. If fewer than `--n` targets qualify, it takes what exists. In full mode the bundle's
+   `answers.json` carries `govmap_tool` (`installed`, `approved`, `python`: `$GOVMAP_PY` or
+   `~/.cache/israel-home-appraisal/govmap-venv/bin/python` when that file exists) and the prompt
+   grants the installed GovMap tool; the runner then also allows that python via `Bash(...)`.
    `with_skill` is the committed HEAD (`git archive`); prepare refuses uncommitted changes in
    SKILL.md/references/scripts unless `--allow-dirty`.
    Guards (all exit 2):
@@ -33,7 +40,7 @@ and all outputs live outside the repo tree (for example
    to the key directory is the leak reason `answer_key`. Keep `RUN_ROOT.key/` next to RUN_ROOT
    for scoring.
 3. **Run**, either way:
-   - Headless: `python3 -m backtest run --manifest RUN_ROOT/manifest.json --runner claude-cli [--parallel 3] [--timeout 1800] [--allow-tool TOOL ...]`.
+   - Headless: `python3 -m backtest run --manifest RUN_ROOT/manifest.json --runner claude-cli [--parallel 3] [--timeout 1800] [--allow-tool TOOL ...] [--model MODEL]`.
      Runs `claude -p` per run (binary from `$BACKTEST_CLAUDE_BIN`), cwd = run dir, transcript to
      `transcript.jsonl`, `timing.json` written; a failed or timed-out run is recorded and the batch continues.
      Paths (run dir, prompt, bundle, skill snapshot) all come from the manifest (relative ones
@@ -43,7 +50,10 @@ and all outputs live outside the repo tree (for example
      by default `Read Write Edit Glob Grep WebSearch WebFetch Bash(python3:*) Bash(bash:*)
      Bash(ls:*) Bash(cat:*)`; repeated `--allow-tool X` replaces that list. The runner never
      bypasses permission checks (no `bypassPermissions`, no `--dangerously-skip-permissions`),
-     so a tool outside the list is denied, not prompted. `--disallowedTools` always holds
+     so a tool outside the list is denied, not prompted. `--model MODEL` is passed through as
+     `claude --model MODEL` (for example `opus`). If headless WebFetch is denied, grant `curl`
+     with `--allow-tool "Bash(curl:*)"` (repeat the other tools too, the flag replaces the list);
+     the leak audit flags curl to blocked deal sources as `blocked_source`. `--disallowedTools` always holds
      `Skill`, so the installed `israel-home-appraisal` skill cannot be loaded; the prompt also
      says not to use the Skill tool and to read the skill only from the snapshot path it names
      (or not at all for `without_skill`).

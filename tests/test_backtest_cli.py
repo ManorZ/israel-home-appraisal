@@ -332,7 +332,7 @@ class RunnerTests(Base):
             i = argv.index("--add-dir")
             self.assertEqual(argv[i + 1], r["bundle_dir"])
             self.assertEqual(argv[i + 3], r["skill_dir"])
-            self.check_permissions(argv, run_cli.DEFAULT_ALLOWED)
+            self.check_permissions(argv, run_cli.default_allowed())
 
     def check_permissions(self, argv, allowed):
         i = argv.index("--permission-mode")
@@ -354,6 +354,24 @@ class RunnerTests(Base):
         os.chmod(fake, 0o755)
         os.environ["BACKTEST_CLAUDE_BIN"] = fake
         self.addCleanup(os.environ.pop, "BACKTEST_CLAUDE_BIN", None)
+
+    def test_model_flag_in_argv(self):
+        self.prepare("--yes", "--configs", "without_skill")
+        self.fake_argv_binary()
+        rc, _ = cli("run", "--manifest", os.path.join(self.out, "manifest.json"),
+                    "--model", "opus")
+        self.assertEqual(rc, 0)
+        for r in self.manifest()["runs"]:
+            with open(os.path.join(r["run_dir"], "argv.json")) as fh:
+                argv = json.load(fh)
+            self.assertEqual(argv[argv.index("--model") + 1], "opus")
+        rc, _ = cli("run", "--manifest", os.path.join(self.out, "manifest.json"))
+        with open(os.path.join(self.manifest()["runs"][0]["run_dir"], "argv.json")) as fh:
+            self.assertNotIn("--model", json.load(fh))
+
+    def test_prepare_strategy_flags(self):
+        rc, out = self.prepare("--strategy", "newest", "--max-per-gush", "1")
+        self.assertEqual(rc, 3)
 
     def test_allow_tool_override_and_no_bypass_in_source(self):
         self.prepare("--yes", "--configs", "without_skill")

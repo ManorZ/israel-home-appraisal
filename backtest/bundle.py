@@ -21,9 +21,23 @@ If you see the subject's sale price anyway (for example in a search snippet): do
 TOOLS_OFFLINE = """Tools: offline mode. Use no web search, no web fetch, and no GovMap or nadlan tools. Use only the bundle and your own knowledge."""
 
 
-def _tools_rules(tools, vdate):
+GOVMAP_DEFAULT_PY = "~/.cache/israel-home-appraisal/govmap-venv/bin/python"
+
+GOVMAP_GRANT = """GovMap: the bundled GovMap tool is already installed and its use is approved, so there is no install question to ask. Run it with `{GOVMAP_PY}` (for example `{GOVMAP_PY} <skill>/scripts/govmap/govmap_parcels.py ...`). For a Category A/B subject the skill's Phase 1 and 5A GovMap steps apply: read the subject's parcel card, its lot area, the dwelling count and the aerial cues, and get the registered lot areas of the recent comps you rely on. Interpret them per `references/govmap_reading.md`."""
+
+
+def govmap_tool():
+    py = os.environ.get("GOVMAP_PY") or os.path.expanduser(GOVMAP_DEFAULT_PY)
+    ok = os.path.isfile(py)
+    return {"installed": ok, "approved": ok, "python": py if ok else None}
+
+
+def _tools_rules(tools, vdate, govmap=None):
     if tools == "full":
-        return TOOLS_FULL.replace("{VALUATION_DATE}", vdate)
+        txt = TOOLS_FULL.replace("{VALUATION_DATE}", vdate)
+        if govmap and govmap.get("python"):
+            txt += "\n" + GOVMAP_GRANT.replace("{GOVMAP_PY}", govmap["python"])
+        return txt
     if tools == "offline":
         return TOOLS_OFFLINE
     raise ValueError("unknown tools mode %r (expected 'full' or 'offline')" % (tools,))
@@ -32,7 +46,7 @@ def _tools_rules(tools, vdate):
 def render_prompt(bundle_dir, target, tools="full", skill_path=None, output_path=None):
     bundle_dir = os.path.abspath(bundle_dir)
     vdate = target["sale_date"]
-    rules = _tools_rules(tools, vdate)
+    rules = _tools_rules(tools, vdate, govmap_tool() if tools == "full" else None)
     if output_path is None:
         output_path = os.path.join(bundle_dir, "estimate.json")
     skill_line = ("Use the skill at %s: read its SKILL.md first and follow it." % skill_path
@@ -107,7 +121,8 @@ def build_bundle(corpus, target, out_dir, mode="past", tools="full", skill_path=
         "role": "buyer", "asking_price": None, "renovations": "none known", "capex": [],
         "gush_scope_confirmed": True, "proxies_role": "trend_proxy",
         "dwelling_count_source": "context.geometry or registry part_sold",
-        "tools": tools, "skip_phase8": True})
+        "tools": tools, "skip_phase8": True,
+        "govmap_tool": govmap_tool()})
     if write_prompt:
         with open(os.path.join(out_dir, "prompt.md"), "w", encoding="utf-8") as fh:
             fh.write(render_prompt(out_dir, target, tools, skill_path, output_path))
