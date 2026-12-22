@@ -47,26 +47,46 @@ FIELDS = ["source_file", "source_role", "gush_raw", "gush", "parcel", "sub_parce
 HOUSE_NATURES = ["קוטג' חד משפחתי", "קוטג' דו משפחתי", "קוטג' טורי", "בית בודד"]
 
 
-def _get(path, params, fetch=None, retries=3):
+MIN_INTERVAL = float(os.environ.get("OVER_MIN_INTERVAL", "1.0"))  # seconds between requests
+_last_call = [0.0]
+
+
+def _throttle():
+    wait = _last_call[0] + MIN_INTERVAL - time.monotonic()
+    if wait > 0:
+        time.sleep(wait)
+    _last_call[0] = time.monotonic()
+
+
+def _get(path, params, fetch=None, retries=6):
+    """GET with a polite pace (one request per OVER_MIN_INTERVAL seconds) and backoff on
+    429/5xx (Retry-After when the server sends it, else 5, 10, 20, 40, 60 s)."""
     q = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None}, doseq=True)
     url = "%s%s?%s" % (BASE, path, q)
     if fetch is not None:
         return fetch(url)
     last = None
     for i in range(retries):
+        _throttle()
         req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
                 return json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             last = e
-            if e.code in (429, 502, 503, 504):
-                time.sleep(2 * (i + 1))
+            if e.code in (429, 502, 503, 504) and i < retries - 1:
+                ra = e.headers.get("Retry-After") if e.headers else None
+                try:
+                    delay = float(ra)
+                except (TypeError, ValueError):
+                    delay = min(60, 5 * 2 ** i)
+                print("over.org.il: HTTP %d, retrying in %ds" % (e.code, delay), file=sys.stderr)
+                time.sleep(delay)
                 continue
             raise
         except urllib.error.URLError as e:
             last = e
-            time.sleep(2 * (i + 1))
+            time.sleep(min(60, 5 * 2 ** i))
     raise last
 
 
