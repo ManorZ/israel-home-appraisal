@@ -16,6 +16,7 @@ _TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompt_tem
 
 TOOLS_FULL = """Tools: you have the same tools a real valuation run has. Allowed: web search, web fetch, the bundled GovMap tool scripts (`scripts/govmap/`), CBS (Central Bureau of Statistics) price indices, statutory and planning pages, construction-cost sources, and any other public source.
 Treat the valuation date ({VALUATION_DATE}) as today: use only information dated on or before it (CBS index periods, exemption caps, benchmarks). Record the CBS index periods you used in `time_index.periods_used` and the year of the aerial photo (orthophoto) you read in `orthophoto_year`.
+Deal client: the skill's `scripts/over/over_deals.py` (over.org.il Tax Authority mirror) is allowed: use `nearby-gushim` and `deals` as the skill says. This harness masks it to deals before the valuation date and hides the subject's sale. Call over.org.il only through that script (no curl, browser or MCP to it) and do not set or unset `OVER_*` environment variables.
 BLOCKED sources of transaction prices: nadlan.gov.il, `scripts/nadlan/*`, the secapp.taxes.gov.il deal search, sold-price or deal-history pages on any site, and any page that shows the subject's sale. These would reveal the subject's price and neighbours' later deals.
 If you see the subject's sale price anyway (for example in a search snippet): do not use it, set `exposure.saw_subject_price` to true with a note on where it appeared, and carry on."""
 

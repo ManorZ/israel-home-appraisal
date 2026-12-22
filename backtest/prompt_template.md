@@ -3,7 +3,7 @@ You are valuing the subject property described in `{BUNDLE_DIR}/context.json` as
 {SKILL_LINE}
 Do not use the Skill tool; read the skill only from the path given above (or not at all if none is given).
 
-Deal data comes only from `{BUNDLE_DIR}` (the Tax Authority exports in `exports/`, and `context.json`). Besides the bundle, you may read only the skill folder named above (when there is one, including its scripts such as `scripts/govmap/`) and write only to the output path below. Do not read any other local folder.
+Local deal data comes only from `{BUNDLE_DIR}` (the Tax Authority exports in `exports/`, and `context.json`); in full-tools mode the tools rules below may add the skill's masked deal client. Besides the bundle, you may read only the skill folder named above (when there is one, including its scripts such as `scripts/govmap/`) and write only to the output path below. Do not read any other local folder.
 
 {TOOLS_RULES}
 

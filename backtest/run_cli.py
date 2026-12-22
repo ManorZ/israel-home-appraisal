@@ -75,7 +75,7 @@ def kill_live():
 
 def build_argv(binary, prompt_text, tools, bundle_dir, skill_dir, allowed=None, model=None):
     argv = [binary, "-p", prompt_text, "--output-format", "stream-json", "--verbose",
-            "--permission-mode", "acceptEdits",
+            "--permission-mode", "acceptEdits", "--strict-mcp-config",
             "--allowedTools", *(allowed if allowed else default_allowed()),
             "--disallowedTools", *disallowed(tools, _bundle_has_cbs(bundle_dir)),
             "--add-dir", bundle_dir]
@@ -86,18 +86,38 @@ def build_argv(binary, prompt_text, tools, bundle_dir, skill_dir, allowed=None, 
     return argv
 
 
+def over_env(bundle_dir):
+    """Mask for the skill's over.org.il client: no deal on or after the valuation date, and
+    never the subject's own sale (scripts/over/over_deals.py reads these)."""
+    try:
+        with open(os.path.join(bundle_dir, "context.json"), encoding="utf-8") as fh:
+            ctx = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    d = ctx.get("valuation_date")
+    s = ctx.get("subject") or {}
+    if not d:
+        return {}
+    env = {"OVER_DEALS_CUTOFF": d}
+    if s.get("gush") is not None and s.get("parcel") is not None:
+        env["OVER_DEALS_EXCLUDE"] = "%d-%d-%d@%s" % (s["gush"], s["parcel"], s.get("sub_parcel") or 0, d)
+    return env
+
+
 def run_one(run, bundle_dir, skill_dir, tools, timeout, allowed=None, model=None):
     """run: {run_dir, prompt_text, ...}. Returns the timing dict (also written to timing.json)."""
     run_dir = run["run_dir"]
     os.makedirs(run_dir, exist_ok=True)
     binary = os.environ.get("BACKTEST_CLAUDE_BIN", "claude")
     argv = build_argv(binary, run["prompt_text"], tools, bundle_dir, skill_dir, allowed, model)
+    env = dict(os.environ)
+    env.update(over_env(bundle_dir))
     timing = {}
     t0 = time.monotonic()
     try:
         with open(os.path.join(run_dir, "transcript.jsonl"), "wb") as out:
             proc = subprocess.Popen(argv, cwd=run_dir, stdout=out, stderr=subprocess.PIPE,
-                                    start_new_session=True)
+                                    start_new_session=True, env=env)
             with _LIVE_LOCK:
                 _LIVE.add(proc)
             try:

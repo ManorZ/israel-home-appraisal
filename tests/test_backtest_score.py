@@ -177,6 +177,23 @@ class LeakTests(unittest.TestCase):
         self.assertNotIn("cbs_online", audit(t)["leak"])  # no CBS in the bundle: allowed
         self.assertNotIn("cbs_online", audit(t, bundle_dir=b, tools="offline")["leak"])
 
+    def test_over_client_audit(self):
+        ok = jl(use("Bash", {"command": "python3 /s/scripts/over/over_deals.py deals --gush 90101 --out d.csv"}),
+                res("12 rows"))
+        r = audit(ok)
+        self.assertEqual(r["leak"], [])
+        self.assertEqual(r["tool_profile"]["over"], 1)
+        seen = jl(use("Bash", {"command": "python3 /s/scripts/over/over_deals.py parcel --gush 90101 --parcel 60"}),
+                  res("amount 4,250,000"))
+        self.assertIn("actual_price_seen", audit(seen)["leak"])
+        tamper = jl(use("Bash", {"command": "env -u OVER_DEALS_CUTOFF python3 x/over_deals.py deals --gush 1"}))
+        self.assertIn("mask_tamper", audit(tamper)["leak"])
+        direct = jl(use("Bash", {"command": "curl -s https://www.over.org.il/api/deals/search?gush=90101"}))
+        self.assertIn("blocked_source", audit(direct)["leak"])
+        mcp = jl(use("mcp__over-deals__search_deals", {"gush": 90101}))
+        self.assertIn("blocked_source", audit(mcp)["leak"])
+        self.assertIn("web_tool", audit(ok, tools="offline")["leak"])
+
     def test_future_index_uses_bundle_visibility(self):
         b = self._cbs_bundle()
         ok = est(time_index={"source": "CBS", "periods_used": ["2026-05"]})

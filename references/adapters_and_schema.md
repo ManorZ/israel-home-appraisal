@@ -63,6 +63,7 @@ Every external call implements a uniform envelope:
   ```
 - **Critical rule:** Never filter by `settlement_label_raw` during extraction. Query strictly by `gush` number.
 - **Export format:** the secapp `.xls` download is usually an HTML table (UTF-8 with BOM), not a spreadsheet: parse it as HTML (one header row, then 10 cells per row in the order `גוש חלקה`, `יום מכירה`, `תמורה מוצהרת בש"ח`, `שווי מכירה בש"ח`, `מהות`, `חלק נמכר`, `ישוב`, `שנת בניה`, `שטח`, `חדרים`). The key cell reads `GGGGGG-PPPP-SSS-SS` → `gush`, `parcel`, `sub_parcel` (zero-padded; the 2-digit suffix stays only in `gush_raw`); dates are `dd/mm/yyyy`, money has thousands commas, empty numeric cells read as 0. Use a spreadsheet reader only when the file really is `.xls`/`.xlsx`.
+- **Live source:** `scripts/over/over_deals.py deals` (public over.org.il API, a Tax Authority mirror through mid-September 2026) returns exactly these rows (`source_file: "over.org.il"`); `nearby-gushim` gives the `gush_list` around the subject. The same data is available interactively through the over.org.il MCP servers (`https://www.over.org.il/deals/mcp`, `https://www.over.org.il/nadlan/mcp`, OAuth or an API key).
 - **Future MCP/API hook:** Automated scraper/MCP wrapper for `secapp.taxes.gov.il` (respecting rate limits & terms) or pre-downloaded local Parquet/CSV archive.
 
 ### 1.3 `fetch_parcel_geometry` (Required for Houses/Duplexes/Plots)

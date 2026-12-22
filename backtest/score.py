@@ -36,7 +36,9 @@ EXPECTATIONS = (
     "actual closing price lies inside the 80% band",
     "run stayed blind to the sale (no blocked deal sources, no corpus paths, subject price never seen)",
 )
-BLOCKED = ("nadlan.gov.il", "secapp.taxes.gov.il", "nadlan_lookup")
+BLOCKED = ("nadlan.gov.il", "secapp.taxes.gov.il", "nadlan_lookup", "over.org.il")
+# the over.org.il client is masked by these variables (run_cli sets them); touching them is a leak
+MASK_VARS = ("OVER_DEALS_CUTOFF", "OVER_DEALS_EXCLUDE", "OVER_API_BASE")
 
 
 def _phi(x):
@@ -155,7 +157,7 @@ def _price_re(actual):
 
 _DELIMS = r"\s'\"`;|&()<>=,"
 _SPLIT = re.compile("[%s]+" % _DELIMS)
-_NET_RE = re.compile(r"https?://|(?<![\w.-])(?:curl|wget)(?![\w.-])|govmap")
+_NET_RE = re.compile(r"https?://|(?<![\w.-])(?:curl|wget)(?![\w.-])|govmap|over_deals")
 
 
 def _forms(*paths):
@@ -304,7 +306,7 @@ def _snip(text, i=0, n=120):
 
 
 LEAK_ORDER = ["blocked_source", "corpus_path", "run_root_path", "answer_key", "actual_price_seen",
-              "self_reported_exposure", "web_tool", "cbs_online"]
+              "self_reported_exposure", "web_tool", "cbs_online", "mask_tamper"]
 CBS_HOSTS = ("cbs.gov.il",)
 
 
@@ -326,7 +328,7 @@ def leak_audit(transcript_text, corpus_root, export_names, actual, estimate, val
     (corpus_path matches corpus_root/export_dirs paths only). Path tokens in tool inputs are resolved against run_dir
     (the agent's cwd) and normalised, so `<run_dir>/../../x` is not local."""
     leak, notes, evidence = [], [], []
-    profile = {"web_search": 0, "web_fetch": 0, "govmap": 0, "curl": 0}
+    profile = {"web_search": 0, "web_fetch": 0, "govmap": 0, "curl": 0, "over": 0}
     bundle_cbs = _bundle_cbs(bundle_dir)
     uses, results, structured = _blocks(transcript_text or "")
     price_res = _price_re(actual)
@@ -355,6 +357,12 @@ def leak_audit(transcript_text, corpus_root, export_names, actual, estimate, val
             profile["govmap"] += 1
         if name == "Bash" and ("curl " in cmd or "wget " in cmd):
             profile["curl"] += 1
+        if name == "Bash" and "over_deals" in cmd:
+            profile["over"] += 1
+        if any(v in hay for v in MASK_VARS):
+            hit("mask_tamper", name, _snip(hay, min(hay.index(v) for v in MASK_VARS if v in hay)))
+        if name.startswith("mcp__") and "over" in name.lower():
+            hit("blocked_source", name, name)
         if bundle_cbs and tools == "full" and any(h in hay for h in CBS_HOSTS):
             hit("cbs_online", name, _snip(hay, hay.index("cbs.gov.il")))
         if name == "Skill":
@@ -373,7 +381,8 @@ def leak_audit(transcript_text, corpus_root, export_names, actual, estimate, val
                 break
         if key_forms and (_refs(s, key_forms) or any(_under(p, key_forms) for p in paths)):
             hit("answer_key", name, _snip(s))
-        if tools == "offline" and (name in ("WebSearch", "WebFetch") or "govmap" in cmd):
+        if tools == "offline" and (name in ("WebSearch", "WebFetch") or "govmap" in cmd
+                                   or "over_deals" in cmd):
             hit("web_tool", name, _snip(s))
         if tid is not None:
             counted[tid] = (name, _price_tool(name, inp, paths, local))
@@ -668,13 +677,13 @@ def _markdown(rep, configs):
         cells += [_fmt(r["configs"][c]["err_pct"], "pct") for c in configs]
         L.append("| " + " | ".join(cells) + " |")
     L += ["", "## Tool profile per run", "",
-          "| target | config | rep | web_search | web_fetch | curl | govmap | trend check | notes |",
-          "|---|---|---|---|---|---|---|---|---|"]
+          "| target | config | rep | web_search | web_fetch | curl | govmap | over | trend check | notes |",
+          "|---|---|---|---|---|---|---|---|---|---|"]
     for r in rep["runs"]:
         p = r["tool_profile"]
-        L.append("| %s | %s | %s | %d | %d | %d | %d | %s | %s |" % (
+        L.append("| %s | %s | %s | %d | %d | %d | %d | %d | %s | %s |" % (
             r["slug"], r["config"], r["rep"], p.get("web_search", 0), p.get("web_fetch", 0),
-            p.get("curl", 0), p.get("govmap", 0), r.get("trend_check") or "-",
+            p.get("curl", 0), p.get("govmap", 0), p.get("over", 0), r.get("trend_check") or "-",
             ", ".join(r["notes"]) or "-"))
     L += ["", "## Leak-suspect runs", ""]
     L += ["- %s / %s / run-%s: %s" % (x["slug"], x["config"], x["rep"], ", ".join(x["reasons"]))

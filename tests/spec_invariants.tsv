@@ -503,3 +503,7 @@ cbs_published_by_vdate	S	**Published by the valuation date:**	Retrospective valu
 m1_subject_anchoring	S	**Subject-specific anchoring in M1 (do not regress to the pool median):**	Subject outside comp range is anchored on similar comps (c21)
 sigma_floors	S	is at least 8% of $\mu$ (Dense), 12% (Moderate) or 15% (Sparse)	Uncertainty floors by density tier (c21)
 sigma_extra_terms	S	**Uncertainty terms and floors (after the Law of Total Variance):**	Extra sigma terms added in quadrature (c21)
+over_tool_adapter	S	**Bundled deal-data tool (`fetch_tax_deals`, neighbouring gushim):**	over.org.il client is the live deal source (c22)
+over_nearby_gushim	S	**Neighbouring gushim (when `scripts/over/over_deals.py` is available):**	Nearby gushim listed and classified primary vs trend proxy (c22)
+over_primary_no_nature	S	fetch the primary gushim with **no** `--nature` filter	Primary gushim keep split rows of other natures (c22)
+over_data_end	S	flag `DATA_END_EXTRAPOLATION` with the gap in months	Comps past the data end are extrapolated and flagged (c22)
