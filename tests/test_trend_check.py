@@ -87,6 +87,12 @@ class TrendCheck(unittest.TestCase):
         self.assertLess(h["log_gap_local_minus_district"], -0.1)
         self.assertGreater(h["sigma_trend_share"], 0.05)
 
+    def test_large_but_noisy_gap_is_inconclusive(self):
+        self.assertEqual(self.m.verdict(0.07, 0.05), "inconclusive")
+        self.assertEqual(self.m.verdict(0.07, 0.02), "diverge")
+        self.assertEqual(self.m.verdict(0.03, 0.02), "agree")
+        self.assertEqual(self.m.verdict(0.01, 0.09), "inconclusive")
+
     def test_cbs_after_valuation_month_ignored(self):
         self.make(0.05, 0.05)
         halves = self.m.cbs_halves(self.p("cbs.csv"), "2026-01-10")

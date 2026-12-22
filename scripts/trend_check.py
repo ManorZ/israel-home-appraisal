@@ -230,8 +230,9 @@ def verdict(gap, se):
         return "no_cbs"
     if se > NOISY_SE:
         return "inconclusive"
-    if abs(gap) > DIVERGE_PP and abs(gap) > 1.5 * se:
-        return "diverge"
+    if abs(gap) > DIVERGE_PP:
+        # a large gap the curve's noise cannot separate from zero is not agreement
+        return "diverge" if abs(gap) > 1.5 * se else "inconclusive"
     return "agree"
 
 
